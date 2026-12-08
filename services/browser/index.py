@@ -3,18 +3,123 @@ import json
 import time
 
 from selenium import webdriver
-from selenium.webdriver.firefox.options import Options
+# from selenium.webdriver.firefox.options import Options
+# from selenium.webdriver.chromium.options import ChromiumOptions
+from selenium.webdriver.chrome.options import Options
 from pika.spec import BasicProperties
 from pika.channel import Channel
 
+# Stealth script injected before every document loads via CDP
+STEALTH_JS = r"""
+(() => {
+  // 1. Hide navigator.webdriver
+  Object.defineProperty(Navigator.prototype, 'webdriver', {
+    get: () => false,
+    configurable: true,
+  });
+
+  // 2. Remove & hide Selenium / ChromeDriver markers ($cdc_, cdc_, __webdriver_*, etc.)
+  const isAutomationKey = (k) => {
+    if (typeof k !== 'string') return false;
+    return /^(\$?cdc_|__webdriver|__selenium|__driver|__fxdriver|__lastWatir|_Selenium_IDE_Recorder|_selenium|calledSelenium|domAutomation|webdriver)/.test(k);
+  };
+
+  const cleanTarget = (obj) => {
+    if (!obj) return;
+    try {
+      for (const k of Object.getOwnPropertyNames(obj)) {
+        if (isAutomationKey(k)) {
+          try { delete obj[k]; } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  };
+
+  cleanTarget(window);
+  cleanTarget(document);
+
+  const origKeys = Object.keys;
+  Object.keys = function(obj) {
+    const keys = origKeys.call(this, obj);
+    if (obj === window || obj === document) {
+      return keys.filter((k) => !isAutomationKey(k));
+    }
+    return keys;
+  };
+
+  const origGetOwnPropertyNames = Object.getOwnPropertyNames;
+  Object.getOwnPropertyNames = function(obj) {
+    const keys = origGetOwnPropertyNames.call(this, obj);
+    if (obj === window || obj === document) {
+      return keys.filter((k) => !isAutomationKey(k));
+    }
+    return keys;
+  };
+
+  const origOwnKeys = Reflect.ownKeys;
+  Reflect.ownKeys = function(obj) {
+    const keys = origOwnKeys.call(this, obj);
+    if (obj === window || obj === document) {
+      return keys.filter((k) => !isAutomationKey(k));
+    }
+    return keys;
+  };
+
+  // 3. Spoof WebGL vendor & renderer (avoid SwiftShader / llvmpipe software renderer detection)
+  const UNMASKED_VENDOR_WEBGL = 37445;
+  const UNMASKED_RENDERER_WEBGL = 37446;
+  const SPOOF_VENDOR = 'Google Inc. (NVIDIA)';
+  const SPOOF_RENDERER = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)';
+
+  const patchWebGL = (proto) => {
+    if (!proto || !proto.getParameter) return;
+    const origGetParameter = proto.getParameter;
+    proto.getParameter = function(param) {
+      if (param === UNMASKED_VENDOR_WEBGL) return SPOOF_VENDOR;
+      if (param === UNMASKED_RENDERER_WEBGL) return SPOOF_RENDERER;
+      const res = origGetParameter.apply(this, arguments);
+      if (typeof res === 'string' && /swiftshader|llvmpipe|subzero/i.test(res)) {
+        return param === 7936 ? SPOOF_VENDOR : SPOOF_RENDERER;
+      }
+      return res;
+    };
+  };
+
+  if (typeof WebGLRenderingContext !== 'undefined') {
+    patchWebGL(WebGLRenderingContext.prototype);
+  }
+  if (typeof WebGL2RenderingContext !== 'undefined') {
+    patchWebGL(WebGL2RenderingContext.prototype);
+  }
+
+  // 4. Ensure window.chrome is present
+  if (!window.chrome) {
+    Object.defineProperty(window, 'chrome', {
+      value: { runtime: {} },
+      writable: true,
+      configurable: true,
+    });
+  }
+})();
+"""
+
 # Define Browser Driver
 options = Options()
-options.add_argument("--start-maximized")
+options.add_argument("--headless=new")
+options.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:155.0) Gecko/20100101 Firefox/155.0")
+options.add_argument("--proxy-server=http://localhost:56767")
+options.add_argument("--ignore-certificate-errors")
+options.add_argument("--window-size=1920,1080")
+options.add_argument("--disable-blink-features=AutomationControlled")
+options.add_argument("--no-sandbox")
+options.add_argument("--disable-dev-shm-usage")
+options.add_experimental_option("excludeSwitches", ["enable-automation"])
+options.add_experimental_option("useAutomationExtension", False)
 
-driver = webdriver.Remote(
-    command_executor="http://localhost:4444",
+driver = webdriver.Chrome(
     options=options
 )
+driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": STEALTH_JS})
 
 # Define RabbitMQ Consumer
 connection = pika.BlockingConnection(
@@ -42,7 +147,7 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     payload: dict = json.loads(body)
     url = payload["url"]
     delay = payload.get("delay", 5)
-    screenshot = "screenshot" in payload.keys()
+    screenshot = bool(payload.get("screenshot", False))
     
     driver.get(url)
     time.sleep(delay)
@@ -63,4 +168,4 @@ if __name__ == "__main__":
     except Exception as e:
         print(e)
     finally:
-        driver.close()    
+        driver.quit()    
