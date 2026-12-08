@@ -65,31 +65,55 @@ STEALTH_JS = r"""
     return keys;
   };
 
-  // 3. Spoof WebGL vendor & renderer (avoid SwiftShader / llvmpipe software renderer detection)
-  const UNMASKED_VENDOR_WEBGL = 37445;
-  const UNMASKED_RENDERER_WEBGL = 37446;
-  const SPOOF_VENDOR = 'Google Inc. (NVIDIA)';
-  const SPOOF_RENDERER = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)';
-
-  const patchWebGL = (proto) => {
-    if (!proto || !proto.getParameter) return;
-    const origGetParameter = proto.getParameter;
-    proto.getParameter = function(param) {
-      if (param === UNMASKED_VENDOR_WEBGL) return SPOOF_VENDOR;
-      if (param === UNMASKED_RENDERER_WEBGL) return SPOOF_RENDERER;
-      const res = origGetParameter.apply(this, arguments);
-      if (typeof res === 'string' && /swiftshader|llvmpipe|subzero/i.test(res)) {
-        return param === 7936 ? SPOOF_VENDOR : SPOOF_RENDERER;
+  // 3. Spoof WebGL vendor & renderer in both main thread and Web Workers
+  const webglPatchSrc = `
+    (() => {
+      const UNMASKED_VENDOR_WEBGL = 37445;
+      const UNMASKED_RENDERER_WEBGL = 37446;
+      const SPOOF_VENDOR = 'Google Inc. (NVIDIA)';
+      const SPOOF_RENDERER = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)';
+      const patchWebGL = (proto) => {
+        if (!proto || !proto.getParameter) return;
+        const origGetParameter = proto.getParameter;
+        proto.getParameter = function(param) {
+          if (param === UNMASKED_VENDOR_WEBGL) return SPOOF_VENDOR;
+          if (param === UNMASKED_RENDERER_WEBGL) return SPOOF_RENDERER;
+          const res = origGetParameter.apply(this, arguments);
+          if (typeof res === 'string' && /swiftshader|llvmpipe|subzero/i.test(res)) {
+            return param === 7936 ? SPOOF_VENDOR : SPOOF_RENDERER;
+          }
+          return res;
+        };
+      };
+      if (typeof WebGLRenderingContext !== 'undefined') {
+        patchWebGL(WebGLRenderingContext.prototype);
       }
-      return res;
-    };
-  };
+      if (typeof WebGL2RenderingContext !== 'undefined') {
+        patchWebGL(WebGL2RenderingContext.prototype);
+      }
+    })();
+  `;
 
-  if (typeof WebGLRenderingContext !== 'undefined') {
-    patchWebGL(WebGLRenderingContext.prototype);
-  }
-  if (typeof WebGL2RenderingContext !== 'undefined') {
-    patchWebGL(WebGL2RenderingContext.prototype);
+  (new Function(webglPatchSrc))();
+
+  const OrigWorker = window.Worker;
+  if (OrigWorker) {
+    window.Worker = function(scriptURL, options) {
+      try {
+        const urlStr = typeof scriptURL === 'string' ? scriptURL : String(scriptURL);
+        const absUrl = new URL(urlStr, location.href).href;
+        const isModule = options && options.type === 'module';
+        const wrapperCode = isModule
+          ? webglPatchSrc + '\nimport ' + JSON.stringify(absUrl) + ';'
+          : webglPatchSrc + '\nimportScripts(' + JSON.stringify(absUrl) + ');';
+        const blob = new Blob([wrapperCode], { type: 'application/javascript' });
+        const blobUrl = URL.createObjectURL(blob);
+        return new OrigWorker(blobUrl, options);
+      } catch (_) {
+        return new OrigWorker(scriptURL, options);
+      }
+    };
+    window.Worker.prototype = OrigWorker.prototype;
   }
 
   // 4. Ensure window.chrome is present
@@ -106,7 +130,7 @@ STEALTH_JS = r"""
 # Define Browser Driver
 options = Options()
 options.add_argument("--headless=new")
-options.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:155.0) Gecko/20100101 Firefox/155.0")
+options.add_argument("--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36")
 options.add_argument("--proxy-server=http://localhost:56767")
 options.add_argument("--ignore-certificate-errors")
 options.add_argument("--window-size=1920,1080")
@@ -120,6 +144,7 @@ driver = webdriver.Chrome(
     options=options
 )
 driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": STEALTH_JS})
+driver.execute_cdp_cmd("Runtime.disable", {})
 
 # Define RabbitMQ Consumer
 connection = pika.BlockingConnection(
@@ -149,6 +174,7 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     delay = payload.get("delay", 5)
     screenshot = bool(payload.get("screenshot", False))
     
+    driver.execute_cdp_cmd("Runtime.disable", {})
     driver.get(url)
     time.sleep(delay)
 
