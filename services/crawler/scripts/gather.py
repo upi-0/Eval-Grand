@@ -2,13 +2,9 @@ import json
 
 from pika.spec import BasicProperties
 from pika.channel import Channel
-from ..scraper import InstagramScraper
+from ..scraper import SCRAPER
 from ..output import *
 from ..pipeline import *
-
-SCRAPER = {
-    "instagram": InstagramScraper()
-}
 
 PIPELINE = {
     "default": [
@@ -18,15 +14,34 @@ PIPELINE = {
 }
 
 def callback(ch: Channel, method, properties: BasicProperties, body):
-    payload: dict = json.loads(body)    
-    scraper = SCRAPER[payload.get("source", "instagram")]
+    payload: dict = json.loads(body)
+    
+    target: str = payload["target"]
+    tags: list[str] = payload.get("tags", [])
+    scraper = SCRAPER[target]()
+    urls: list[str] = list(scraper.tag_url(tags))
 
-    print("Seeding: " + str(body))
+    browser_loadpage_payload = {
+        "target": target,
+        "urls": urls,
+        "cookie": scraper.cookie,
+        "continue_to": {
+            "exchange": "crawler",
+            "route_key": "scrape"
+        }
+    }
+    print(browser_loadpage_payload)
 
-    for post in scraper.seeds_from_tag(
-        tag = payload.get("tag", "banjir"),
-        amount = payload.get("amount", 10)
-    ):
-        print(post.caption)
+    ch.exchange_declare(
+        exchange="browser",
+        durable=True,
+        exchange_type="direct"
+    )
+
+    ch.basic_publish(
+        exchange="browser",
+        routing_key="load_page",
+        body=json.dumps(browser_loadpage_payload)
+    )
 
     ch.basic_ack(method.delivery_tag)

@@ -6,6 +6,8 @@ services:
     environment:
       NIMPER_BIND: 0.0.0.0
       NIMPER_PORT: 8080
+      NIMPER_TARGET: chrome152
+      NIMPER_DEFAULT_HEADERS: false
       NIMPER_ALLOW_UNAUTHENTICATED: ${NIMPER_ALLOW_UNAUTHENTICATED:-false}
     restart: unless-stopped
 

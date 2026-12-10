@@ -366,7 +366,7 @@ proc evictOldHostCerts(hostsDir: string, maxEntries: int) =
   ## Enforces a bounded disk cache in `hostsDir` by removing the oldest `.crt` files first.
   if maxEntries <= 0 or not dirExists(hostsDir):
     return
-  var entries: seq[(Time, string)] = @[]
+  var entries: seq[(times.Time, string)] = @[]
   for kind, path in walkDir(hostsDir):
     if kind == pcFile and path.endsWith(".crt"):
       try:
@@ -375,7 +375,7 @@ proc evictOldHostCerts(hostsDir: string, maxEntries: int) =
         entries.add((fromUnix(0), path))
   if entries.len < maxEntries:
     return
-  entries.sort(proc(a, b: (Time, string)): int = cmp(a[0], b[0]))
+  entries.sort(proc(a, b: (times.Time, string)): int = cmp(a[0], b[0]))
   let toRemove = entries.len - maxEntries + 1
   for i in 0 ..< min(toRemove, entries.len):
     try:
