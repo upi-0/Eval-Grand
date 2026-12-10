@@ -2,7 +2,9 @@
 #          nimper-proxy — MITM Certificate Authority & Leaf Certificate Manager
 #
 
-import std/[os, strutils, locks, net, openssl]
+import std/[os, strutils, locks, net, openssl, times, algorithm]
+when not defined(windows):
+  import std/posix
 
 type
   CertError* = object of CatchableError
@@ -33,6 +35,7 @@ const
   RSA_F4 = 0x10001.culong
   MBSTRING_ASC = 0x1001.cint
   SECONDS_PER_DAY = 86400.clong
+  MaxCachedHostCerts* = 512
 
 {.pragma: lcrypto, cdecl, dynlib: DLLUtilName, importc.}
 
@@ -50,6 +53,7 @@ proc EVP_PKEY_new(): EVP_PKEY {.lcrypto.}
 proc EVP_PKEY_free(pkey: EVP_PKEY) {.lcrypto.}
 proc EVP_PKEY_assign(pkey: EVP_PKEY, kind: cint, key: pointer): cint {.lcrypto.}
 proc EVP_sha256(): EVP_MD {.lcrypto.}
+proc SHA256(d: ptr uint8, n: csize_t, md: ptr uint8): ptr uint8 {.lcrypto.}
 
 proc RAND_bytes(buf: ptr uint8, num: cint): cint {.lcrypto.}
 proc BIO_new(t: PBIO_METHOD): BIO {.lcrypto.}
@@ -62,15 +66,19 @@ proc PEM_read_bio_PrivateKey(bp: BIO, x: ptr EVP_PKEY, cb: pointer, u: pointer):
 proc PEM_read_bio_X509(bp: BIO, x: ptr PX509, cb: pointer, u: pointer): PX509 {.lcrypto.}
 
 proc X509_new(): PX509 {.lcrypto.}
+proc X509_free(a: PX509) {.lcrypto.}
 proc X509_set_version(x: PX509, version: clong): cint {.lcrypto.}
 proc X509_get_serialNumber(x: PX509): PASN1_INTEGER {.lcrypto.}
 proc X509_getm_notBefore(x: PX509): PASN1_TIME {.lcrypto.}
 proc X509_getm_notAfter(x: PX509): PASN1_TIME {.lcrypto.}
 proc X509_gmtime_adj(s: PASN1_TIME, adj: clong): PASN1_TIME {.lcrypto.}
+proc X509_cmp_current_time(s: PASN1_TIME): cint {.lcrypto.}
 proc X509_get_subject_name(a: PX509): PX509_NAME {.lcrypto.}
 proc X509_set_issuer_name(x: PX509, name: PX509_NAME): cint {.lcrypto.}
 proc X509_set_pubkey(x: PX509, pkey: EVP_PKEY): cint {.lcrypto.}
+proc X509_get_pubkey(x: PX509): EVP_PKEY {.lcrypto.}
 proc X509_sign(x: PX509, pkey: EVP_PKEY, md: EVP_MD): cint {.lcrypto.}
+proc X509_verify(a: PX509, r: EVP_PKEY): cint {.lcrypto.}
 
 proc X509_NAME_add_entry_by_txt(name: PX509_NAME, field: cstring, kind: cint,
                                 bytes: cstring, len: cint, loc: cint, set: cint): cint {.lcrypto.}
@@ -226,24 +234,154 @@ proc addX509Ext(cert: PX509, issuerCert: PX509, extName, extValue: string) =
   if X509_add_ext(cert, ext, -1) != 1:
     raiseCertError("X509_add_ext failed for " & extName)
 
-proc sanitizeHostFilename*(host: string): string =
-  ## Converts a hostname or IP into a safe filename stem.
-  result = newStringOfCap(host.len)
-  for ch in host.toLowerAscii():
-    if ch in {'a'..'z', '0'..'9', '.', '-', '_'}:
-      result.add(ch)
-    else:
-      result.add('_')
-  if result.len == 0:
-    result = "default_host"
+proc restrictDirPermissions(path: string) =
+  when not defined(windows):
+    try:
+      setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec})
+    except CatchableError:
+      discard
+
+proc restrictSecretFilePermissions(path: string) =
+  when not defined(windows):
+    try:
+      setFilePermissions(path, {fpUserRead, fpUserWrite})
+    except CatchableError:
+      discard
+
+proc writeSecretFile(path: string, content: string) =
+  ## Writes a private key file with mode 0600 on POSIX so it is never world-readable.
+  when defined(windows):
+    writeFile(path, content)
+  else:
+    let fd = posix.open(
+      path.cstring,
+      O_WRONLY or O_CREAT or O_TRUNC,
+      Mode(0o600)
+    )
+    if fd < 0:
+      raise newException(CertError, "Failed to open private key file for writing")
+    defer: discard posix.close(fd)
+    var written = 0
+    while written < content.len:
+      let n = posix.write(fd, unsafeAddr content[written], content.len - written)
+      if n <= 0:
+        raise newException(CertError, "Failed to write private key file")
+      written += n
+    restrictSecretFilePermissions(path)
 
 proc isIpAddress*(host: string): bool =
-  ## Checks whether `host` is an IPv4 or IPv6 literal.
+  ## Checks whether `host` is a strict IPv4 or IPv6 literal (without zone IDs or whitespace).
+  if host.len == 0 or host.len > 45:
+    return false
+  for ch in host:
+    if ch notin {'0'..'9', 'a'..'f', 'A'..'F', '.', ':'}:
+      return false
   try:
     discard parseIpAddress(host)
     result = true
   except CatchableError:
     result = false
+
+proc isValidDnsHostname*(host: string): bool =
+  ## Validates a strict RFC 1035/1123 ASCII DNS hostname (no commas, colons, spaces, or SAN directives).
+  if host.len == 0 or host.len > 253:
+    return false
+  if host[0] == '.' or host[^1] == '.':
+    return false
+  let labels = host.split('.')
+  if labels.len == 0:
+    return false
+  for label in labels:
+    if label.len == 0 or label.len > 63:
+      return false
+    if label[0] == '-' or label[^1] == '-':
+      return false
+    for ch in label:
+      if ch notin {'a'..'z', '0'..'9', '-'}:
+        return false
+  return true
+
+proc isValidHostTarget*(host: string): bool =
+  ## Returns true if `host` is a valid IP literal or RFC 1035/1123 DNS hostname.
+  let clean = host.strip().toLowerAscii()
+  if clean.len == 0:
+    return false
+  return isIpAddress(clean) or isValidDnsHostname(clean)
+
+proc sha256HexPrefix(s: string, hexChars: int = 16): string =
+  var digest: array[32, uint8]
+  let dataPtr = if s.len > 0: cast[ptr uint8](unsafeAddr s[0]) else: nil
+  discard SHA256(dataPtr, csize_t(s.len), addr digest[0])
+  const hexDigits = "0123456789abcdef"
+  let numBytes = min(32, (hexChars + 1) div 2)
+  result = newStringOfCap(numBytes * 2)
+  for i in 0 ..< numBytes:
+    result.add(hexDigits[(digest[i] shr 4) and 0x0F'u8])
+    result.add(hexDigits[digest[i] and 0x0F'u8])
+  if result.len > hexChars:
+    result.setLen(hexChars)
+
+proc sanitizeHostFilename*(host: string): string =
+  ## Converts a hostname or IP into a safe, collision-free filename stem using a SHA-256 suffix.
+  let clean = host.strip().toLowerAscii()
+  var prefix = newStringOfCap(min(clean.len, 48))
+  for ch in clean:
+    if prefix.len >= 48:
+      break
+    if ch in {'a'..'z', '0'..'9', '.', '-'}:
+      prefix.add(ch)
+    else:
+      prefix.add('_')
+  if prefix.len == 0:
+    prefix = "host"
+  result = prefix & "_" & sha256HexPrefix(clean, 16)
+
+proc isCachedLeafCertValid(leafCertPath: string, caCertPath: string): bool =
+  ## Verifies that a cached leaf certificate is readable, currently within its validity window,
+  ## and signed by the current Root CA.
+  if not fileExists(leafCertPath) or not fileExists(caCertPath):
+    return false
+  try:
+    let leafCert = loadCert(leafCertPath)
+    defer: X509_free(leafCert)
+    let caCert = loadCert(caCertPath)
+    defer: X509_free(caCert)
+
+    # X509_cmp_current_time returns > 0 if time is in the future, < 0 if in the past, 0 on error.
+    if X509_cmp_current_time(X509_getm_notAfter(leafCert)) <= 0:
+      return false
+    if X509_cmp_current_time(X509_getm_notBefore(leafCert)) >= 0:
+      return false
+
+    let caPubKey = X509_get_pubkey(caCert)
+    if caPubKey.isNil:
+      return false
+    defer: EVP_PKEY_free(caPubKey)
+
+    return X509_verify(leafCert, caPubKey) == 1
+  except CatchableError:
+    return false
+
+proc evictOldHostCerts(hostsDir: string, maxEntries: int) =
+  ## Enforces a bounded disk cache in `hostsDir` by removing the oldest `.crt` files first.
+  if maxEntries <= 0 or not dirExists(hostsDir):
+    return
+  var entries: seq[(Time, string)] = @[]
+  for kind, path in walkDir(hostsDir):
+    if kind == pcFile and path.endsWith(".crt"):
+      try:
+        entries.add((getLastModificationTime(path), path))
+      except CatchableError:
+        entries.add((fromUnix(0), path))
+  if entries.len < maxEntries:
+    return
+  entries.sort(proc(a, b: (Time, string)): int = cmp(a[0], b[0]))
+  let toRemove = entries.len - maxEntries + 1
+  for i in 0 ..< min(toRemove, entries.len):
+    try:
+      removeFile(entries[i][1])
+    except CatchableError:
+      discard
 
 proc ensureRootCa*(caDir: string): CertPair =
   ## Ensures a Root CA key (`ca.key`) and self-signed certificate (`ca.crt`) exist in `caDir`.
@@ -251,6 +389,7 @@ proc ensureRootCa*(caDir: string): CertPair =
   defer: release(certLock)
 
   createDir(caDir)
+  restrictDirPermissions(caDir)
   let caKey = caDir / "ca.key"
   let caCert = caDir / "ca.crt"
 
@@ -268,7 +407,7 @@ proc ensureRootCa*(caDir: string): CertPair =
       raiseCertError("X509_set_version failed")
     setRandomSerial(cert)
 
-    if X509_gmtime_adj(X509_getm_notBefore(cert), 0).isNil:
+    if X509_gmtime_adj(X509_getm_notBefore(cert), -60).isNil:
       raiseCertError("X509_gmtime_adj(notBefore) failed")
     if X509_gmtime_adj(X509_getm_notAfter(cert), 3650 * SECONDS_PER_DAY).isNil:
       raiseCertError("X509_gmtime_adj(notAfter) failed")
@@ -293,22 +432,33 @@ proc ensureRootCa*(caDir: string): CertPair =
     if X509_sign(cert, pkey, EVP_sha256()) <= 0:
       raiseCertError("X509_sign failed")
 
-    writeFile(caKey, pkeyToPem(pkey))
+    writeSecretFile(caKey, pkeyToPem(pkey))
     writeFile(caCert, x509ToPem(cert))
+  else:
+    restrictSecretFilePermissions(caKey)
 
   # Also ensure a shared leaf private key exists so per-domain cert generation is fast
   let leafKey = caDir / "leaf.key"
   if not fileExists(leafKey):
     let pkey = generateRsaKey(2048)
     defer: EVP_PKEY_free(pkey)
-    writeFile(leafKey, pkeyToPem(pkey))
+    writeSecretFile(leafKey, pkeyToPem(pkey))
+  else:
+    restrictSecretFilePermissions(leafKey)
 
   result = CertPair(certPath: caCert, keyPath: caKey)
 
-proc getOrCreateHostCert*(caDir: string, host: string): CertPair =
+proc getOrCreateHostCert*(
+  caDir: string,
+  host: string,
+  maxCachedCerts: int = MaxCachedHostCerts
+): CertPair =
   ## Returns the path to a signed leaf certificate and key for `host`, generating and
-  ## caching it on disk if it does not already exist.
+  ## caching it on disk if it does not already exist or is expired/invalid.
   let cleanHost = host.strip().toLowerAscii()
+  if not isValidHostTarget(cleanHost):
+    raise newException(CertError, "Invalid host target for MITM certificate")
+
   let safeName = sanitizeHostFilename(cleanHost)
   let hostsDir = caDir / "hosts"
 
@@ -316,14 +466,16 @@ proc getOrCreateHostCert*(caDir: string, host: string): CertPair =
   defer: release(certLock)
 
   createDir(hostsDir)
+  restrictDirPermissions(hostsDir)
   let leafKey = caDir / "leaf.key"
   let leafCert = hostsDir / (safeName & ".crt")
-
-  if fileExists(leafCert) and fileExists(leafKey):
-    return CertPair(certPath: leafCert, keyPath: leafKey)
-
   let caKeyPath = caDir / "ca.key"
   let caCertPath = caDir / "ca.crt"
+
+  if fileExists(leafCert) and fileExists(leafKey) and isCachedLeafCertValid(leafCert, caCertPath):
+    return CertPair(certPath: leafCert, keyPath: leafKey)
+
+  evictOldHostCerts(hostsDir, maxCachedCerts)
 
   let caCert = loadCert(caCertPath)
   defer: X509_free(caCert)
@@ -343,7 +495,7 @@ proc getOrCreateHostCert*(caDir: string, host: string): CertPair =
     raiseCertError("X509_set_version failed")
   setRandomSerial(cert)
 
-  if X509_gmtime_adj(X509_getm_notBefore(cert), 0).isNil:
+  if X509_gmtime_adj(X509_getm_notBefore(cert), -60).isNil:
     raiseCertError("X509_gmtime_adj(notBefore) failed")
   if X509_gmtime_adj(X509_getm_notAfter(cert), 825 * SECONDS_PER_DAY).isNil:
     raiseCertError("X509_gmtime_adj(notAfter) failed")

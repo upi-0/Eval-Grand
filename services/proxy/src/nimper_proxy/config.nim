@@ -2,8 +2,14 @@
 #          nimper-proxy — Configuration & Per-Request Header Overrides
 #
 
-import std/[os, strutils]
+import std/[os, strutils, net]
 import nimper
+
+const
+  MinRequestTimeoutMs* = 1_000
+  MaxRequestTimeoutMs* = 120_000
+  DefaultMaxBodyBytes* = 16 * 1024 * 1024 # 16 MiB
+  DefaultClientReadTimeoutMs* = 30_000
 
 type
   ProxyConfig* = object
@@ -20,6 +26,11 @@ type
     timeoutMs*: int
     connectTimeoutMs*: int
     caDir*: string
+    authCredentials*: string
+    allowUnauthenticated*: bool
+    allowUnsafeHeaders*: bool
+    maxBodyBytes*: int
+    clientReadTimeoutMs*: int
     verbose*: bool
     listTargets*: bool
     showHelp*: bool
@@ -84,6 +95,57 @@ proc parseHttpVersionHeader*(val: string): abi.HTTP_VERSION =
   else:
     return HTTP_VERSION_NONE
 
+proc clampTimeoutMs*(ms: int): int =
+  if ms < MinRequestTimeoutMs:
+    return MinRequestTimeoutMs
+  if ms > MaxRequestTimeoutMs:
+    return MaxRequestTimeoutMs
+  return ms
+
+proc isLoopbackBindAddr*(bindAddr: string): bool =
+  var clean = bindAddr.strip().toLowerAscii()
+  if clean.startsWith("[") and clean.endsWith("]") and clean.len >= 2:
+    clean = clean[1 .. ^2]
+  if clean == "localhost" or clean == "::1":
+    return true
+  try:
+    let ip = parseIpAddress(clean)
+    case ip.family
+    of IpAddressFamily.IPv4:
+      return ip.address_v4[0] == 127'u8
+    of IpAddressFamily.IPv6:
+      for i in 0 ..< 15:
+        if ip.address_v6[i] != 0'u8:
+          return false
+      return ip.address_v6[15] == 1'u8
+  except CatchableError:
+    return false
+
+proc validateProxyConfig*(cfg: ProxyConfig) =
+  ## Validates operator configuration and raises `ValueError` on unsafe or invalid settings.
+  if cfg.port < 1 or cfg.port > 65535:
+    raise newException(ValueError, "Port must be between 1 and 65535, got: " & $cfg.port)
+  if cfg.workerThreads < 2:
+    raise newException(ValueError, "Worker thread count must be >= 2, got: " & $cfg.workerThreads)
+  if cfg.maxBodyBytes < 0:
+    raise newException(ValueError, "Max body bytes must be >= 0, got: " & $cfg.maxBodyBytes)
+  if cfg.clientReadTimeoutMs < 1_000:
+    raise newException(ValueError, "Client read timeout must be >= 1000 ms, got: " & $cfg.clientReadTimeoutMs)
+  if cfg.authCredentials.len > 0 and ':' notin cfg.authCredentials:
+    raise newException(ValueError, "Proxy auth credentials must be in 'username:password' format")
+  if not isLoopbackBindAddr(cfg.bindAddr) and cfg.authCredentials.len == 0 and not cfg.allowUnauthenticated:
+    raise newException(
+      ValueError,
+      "Refusing to bind to non-loopback address '" & cfg.bindAddr &
+      "' without proxy authentication. Set --auth / NIMPER_AUTH or explicitly pass --allow-unauthenticated."
+    )
+
+proc parseCliInt(flagName, val: string): int =
+  try:
+    result = parseInt(val)
+  except ValueError:
+    raise newException(ValueError, "Invalid integer value for " & flagName & ": '" & val & "'")
+
 proc initDefaultProxyConfig*(): ProxyConfig =
   result.bindAddr = getEnv("NIMPER_BIND", "127.0.0.1")
   try:
@@ -102,14 +164,25 @@ proc initDefaultProxyConfig*(): ProxyConfig =
   result.verifySsl = parseBoolFlag(getEnv("NIMPER_VERIFY_SSL", "true"), true)
   result.upstreamProxy = getEnv("NIMPER_UPSTREAM_PROXY", "")
   try:
-    result.timeoutMs = parseInt(getEnv("NIMPER_TIMEOUT_MS", "30000"))
+    result.timeoutMs = clampTimeoutMs(parseInt(getEnv("NIMPER_TIMEOUT_MS", "30000")))
   except ValueError:
     result.timeoutMs = 30_000
   try:
-    result.connectTimeoutMs = parseInt(getEnv("NIMPER_CONNECT_TIMEOUT_MS", "10000"))
+    result.connectTimeoutMs = max(1_000, parseInt(getEnv("NIMPER_CONNECT_TIMEOUT_MS", "10000")))
   except ValueError:
     result.connectTimeoutMs = 10_000
   result.caDir = getEnv("NIMPER_CA_DIR", getHomeDir() / ".cache" / "nimper-proxy" / "certs")
+  result.authCredentials = getEnv("NIMPER_AUTH", "")
+  result.allowUnauthenticated = parseBoolFlag(getEnv("NIMPER_ALLOW_UNAUTHENTICATED", "false"), false)
+  result.allowUnsafeHeaders = parseBoolFlag(getEnv("NIMPER_ALLOW_UNSAFE_HEADERS", "false"), false)
+  try:
+    result.maxBodyBytes = max(0, parseInt(getEnv("NIMPER_MAX_BODY_BYTES", $DefaultMaxBodyBytes)))
+  except ValueError:
+    result.maxBodyBytes = DefaultMaxBodyBytes
+  try:
+    result.clientReadTimeoutMs = max(1_000, parseInt(getEnv("NIMPER_CLIENT_TIMEOUT_MS", $DefaultClientReadTimeoutMs)))
+  except ValueError:
+    result.clientReadTimeoutMs = DefaultClientReadTimeoutMs
   result.verbose = parseBoolFlag(getEnv("NIMPER_VERBOSE", "false"), false)
 
 proc parseCliConfig*(args: seq[string] = commandLineParams()): ProxyConfig =
@@ -147,11 +220,11 @@ proc parseCliConfig*(args: seq[string] = commandLineParams()): ProxyConfig =
     of "p", "port":
       let v = consumeVal()
       if v.len > 0:
-        result.port = parseInt(v)
+        result.port = parseCliInt("--port", v)
     of "w", "workers", "threads":
       let v = consumeVal()
       if v.len > 0:
-        result.workerThreads = max(2, parseInt(v))
+        result.workerThreads = max(2, parseCliInt("--workers", v))
     of "t", "target", "impersonate":
       result.target = consumeVal()
     of "default-headers":
@@ -177,7 +250,7 @@ proc parseCliConfig*(args: seq[string] = commandLineParams()): ProxyConfig =
     of "max-redirects":
       let v = consumeVal()
       if v.len > 0:
-        result.maxRedirects = parseInt(v)
+        result.maxRedirects = max(0, parseCliInt("--max-redirects", v))
     of "verify-ssl":
       if hasInlineVal:
         result.verifySsl = parseBoolFlag(inlineVal, true)
@@ -193,13 +266,33 @@ proc parseCliConfig*(args: seq[string] = commandLineParams()): ProxyConfig =
     of "timeout", "timeout-ms":
       let v = consumeVal()
       if v.len > 0:
-        result.timeoutMs = parseInt(v)
+        result.timeoutMs = clampTimeoutMs(parseCliInt("--timeout", v))
     of "connect-timeout", "connect-timeout-ms":
       let v = consumeVal()
       if v.len > 0:
-        result.connectTimeoutMs = parseInt(v)
+        result.connectTimeoutMs = max(1_000, parseCliInt("--connect-timeout", v))
     of "ca-dir":
       result.caDir = consumeVal()
+    of "auth", "proxy-auth":
+      result.authCredentials = consumeVal()
+    of "allow-unauthenticated":
+      if hasInlineVal:
+        result.allowUnauthenticated = parseBoolFlag(inlineVal, true)
+      else:
+        result.allowUnauthenticated = true
+    of "allow-unsafe-headers":
+      if hasInlineVal:
+        result.allowUnsafeHeaders = parseBoolFlag(inlineVal, true)
+      else:
+        result.allowUnsafeHeaders = true
+    of "max-body-bytes":
+      let v = consumeVal()
+      if v.len > 0:
+        result.maxBodyBytes = max(0, parseCliInt("--max-body-bytes", v))
+    of "client-timeout-ms":
+      let v = consumeVal()
+      if v.len > 0:
+        result.clientReadTimeoutMs = max(1_000, parseCliInt("--client-timeout-ms", v))
     of "v", "verbose":
       if hasInlineVal:
         result.verbose = parseBoolFlag(inlineVal, true)
@@ -278,15 +371,26 @@ proc extractOverridesFromHeaders*(
 proc resolveRequestConfig*(base: ProxyConfig, ov: RequestOverrides): ResolvedRequestConfig =
   result.target = if ov.hasTarget: ov.target else: base.target
   result.defaultHeaders = if ov.hasDefaultHeaders: ov.defaultHeaders else: base.defaultHeaders
-  result.followRedirects = if ov.hasFollowRedirects: ov.followRedirects else: base.followRedirects
-  result.safeRedirects = if ov.hasSafeRedirects: ov.safeRedirects else: base.safeRedirects
   result.maxRedirects = base.maxRedirects
-  result.verifySsl = if ov.hasVerifySsl: ov.verifySsl else: base.verifySsl
-  result.upstreamProxy = if ov.hasUpstreamProxy: ov.upstreamProxy else: base.upstreamProxy
-  result.timeoutMs = if ov.hasTimeoutMs: ov.timeoutMs else: base.timeoutMs
   result.connectTimeoutMs = base.connectTimeoutMs
   result.httpVersion = if ov.hasHttpVersion: ov.httpVersion else: HTTP_VERSION_NONE
   result.preserveUserAgent = ov.preserveUserAgent
+
+  # Security-sensitive header overrides are disabled by default unless explicitly opted in.
+  # Even when enabled, per-request headers can never weaken operator-enabled `safeRedirects` or `verifySsl`.
+  if base.allowUnsafeHeaders:
+    result.followRedirects = if ov.hasFollowRedirects: ov.followRedirects else: base.followRedirects
+    result.safeRedirects = base.safeRedirects or (ov.hasSafeRedirects and ov.safeRedirects)
+    result.verifySsl = base.verifySsl or (ov.hasVerifySsl and ov.verifySsl)
+    result.upstreamProxy = if ov.hasUpstreamProxy: ov.upstreamProxy else: base.upstreamProxy
+  else:
+    result.followRedirects = base.followRedirects
+    result.safeRedirects = base.safeRedirects
+    result.verifySsl = base.verifySsl
+    result.upstreamProxy = base.upstreamProxy
+
+  let rawTimeout = if ov.hasTimeoutMs: ov.timeoutMs else: base.timeoutMs
+  result.timeoutMs = clampTimeoutMs(rawTimeout)
 
 proc hasRangeHeader*(rawHeaders: openArray[(string, string)]): bool =
   ## Returns true if the request headers include an HTTP `Range` header.
@@ -342,6 +446,11 @@ Options:
       --timeout <ms>           Request timeout in ms (default: 30000)
       --connect-timeout <ms>   Connect timeout in ms (default: 10000)
       --ca-dir <dir>           MITM Root CA & leaf cert cache directory
+      --auth <user:pass>       Require Basic Proxy-Authorization (env: NIMPER_AUTH)
+      --allow-unauthenticated  Allow non-loopback bind without --auth (env: NIMPER_ALLOW_UNAUTHENTICATED)
+      --allow-unsafe-headers   Allow X-Follow-Redirects/X-Safe-Redirects/X-Verify-Ssl/X-Proxy overrides
+      --max-body-bytes <n>     Max client request body bytes (default: 16777216, env: NIMPER_MAX_BODY_BYTES)
+      --client-timeout-ms <ms> Client socket read/handshake timeout (default: 30000, env: NIMPER_CLIENT_TIMEOUT_MS)
       --list-targets           List all supported browser impersonation targets and exit
   -v, --verbose                Enable verbose request/response logging
   -h, --help                   Show this help message
@@ -349,11 +458,11 @@ Options:
 Per-Request Header Overrides (sent as request or --proxy-header):
   X-Impersonate: <target>      Override browser target (e.g., firefox155, safari270, chrome152_macos, tor145)
   X-Default-Headers: <bool>    Toggle default browser headers (true/false)
-  X-Follow-Redirects: <bool>   Toggle redirect following (true/false)
-  X-Safe-Redirects: <bool>     Toggle SSRF-safe redirects (true/false)
-  X-Verify-Ssl: <bool>         Toggle upstream SSL verification (true/false)
-  X-Proxy: <url>               Per-request upstream proxy (e.g., socks5://127.0.0.1:9050)
-  X-Timeout-Ms: <ms>           Per-request timeout in ms
+  X-Follow-Redirects: <bool>   Toggle redirect following (requires --allow-unsafe-headers)
+  X-Safe-Redirects: <bool>     Enable SSRF-safe redirects (requires --allow-unsafe-headers; cannot weaken)
+  X-Verify-Ssl: <bool>         Enable upstream SSL verification (requires --allow-unsafe-headers; cannot weaken)
+  X-Proxy: <url>               Per-request upstream proxy (requires --allow-unsafe-headers)
+  X-Timeout-Ms: <ms>           Per-request timeout in ms (clamped to 1000..120000)
   X-Http-Version: <ver>        Force HTTP version (1.1, 2, 3, 3only)
   X-Preserve-User-Agent: true  Keep the client's User-Agent instead of browser default
 """

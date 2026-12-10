@@ -2,7 +2,7 @@
 #          nimper-proxy — End-to-End Automated Test Suite
 #
 
-import std/[unittest, strutils, json, net, nativesockets, os, osproc, tables, times, atomics]
+import std/[unittest, strutils, json, net, nativesockets, os, osproc, tables, times, atomics, base64]
 import nimper
 import nimper_proxy/[config, certs, server]
 
@@ -106,6 +106,30 @@ proc handleUpstreamClient(client: net.Socket, port: Port, isTls: bool) =
       let proto = if isTls: "https" else: "http"
       let loc = proto & "://127.0.0.1:" & $int(port) & "/echo"
       let resp = "HTTP/1.1 302 Found\r\nLocation: " & loc & "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+      client.send(resp)
+    elif path == "/set-cookie":
+      let payload = """{"ok":true}"""
+      let resp = "HTTP/1.1 200 OK\r\n" &
+                 "Content-Type: application/json\r\n" &
+                 "Set-Cookie: session=secret_client_a; Path=/\r\n" &
+                 "Content-Length: " & $payload.len & "\r\n" &
+                 "Connection: close\r\n\r\n" & payload
+      client.send(resp)
+    elif path == "/get-cookie":
+      let payload = $(%*{"cookie": headers.getOrDefault("cookie", "")})
+      let resp = "HTTP/1.1 200 OK\r\n" &
+                 "Content-Type: application/json\r\n" &
+                 "Content-Length: " & $payload.len & "\r\n" &
+                 "Connection: close\r\n\r\n" & payload
+      client.send(resp)
+    elif path == "/hop-headers":
+      let payload = "hop-ok"
+      let resp = "HTTP/1.1 200 OK\r\n" &
+                 "Connection: X-Hop-Secret, keep-alive\r\n" &
+                 "X-Hop-Secret: should-be-stripped\r\n" &
+                 "X-End-To-End: should-remain\r\n" &
+                 "Content-Length: " & $payload.len & "\r\n" &
+                 "Connection: close\r\n\r\n" & payload
       client.send(resp)
     else:
       let payload = "not found"
@@ -229,7 +253,7 @@ suite "nimper-proxy: Forward Proxy & MITM CONNECT Tests":
     check data["body"].getStr() == """{"proxy":"nimper"}"""
     check data["user_agent"].getStr().contains("Safari")
 
-  test "X-Follow-Redirects per-request override":
+  test "X-Follow-Redirects is disabled by default (F-03)":
     let devNull = when defined(windows): "NUL" else: "/dev/null"
     # 1. Default followRedirects=false returns 302
     let cmdNoFollow = curlBin & " -sS -o " & devNull & " -w " & quoteShell("%{http_code}") & " -x " & quoteShell(proxyUrl) &
@@ -238,14 +262,13 @@ suite "nimper-proxy: Forward Proxy & MITM CONNECT Tests":
     check exit1 == 0
     check codeStr1.strip() == "302"
 
-    # 2. X-Follow-Redirects: true follows 302 inside nimper and returns 200 /echo payload
-    let cmdFollow = curlBin & " -sS -x " & quoteShell(proxyUrl) &
+    # 2. X-Follow-Redirects: true is ignored unless --allow-unsafe-headers is enabled
+    let cmdFollow = curlBin & " -sS -o " & devNull & " -w " & quoteShell("%{http_code}") & " -x " & quoteShell(proxyUrl) &
                     " -H " & quoteShell("X-Follow-Redirects: true") &
                     " " & quoteShell(upstreamHttpBase & "/redirect")
-    let (outp2, exit2) = execCmdEx(cmdFollow)
+    let (codeStr2, exit2) = execCmdEx(cmdFollow)
     check exit2 == 0
-    let data2 = parseJson(outp2)
-    check data2["path"].getStr() == "/echo"
+    check codeStr2.strip() == "302"
 
   test "HTTPS CONNECT MITM termination forwards via nimper with browser impersonation":
     # Test default Firefox 155 and inner -H 'X-Impersonate: chrome152' over HTTPS CONNECT
@@ -338,3 +361,318 @@ suite "nimper-proxy: Forward Proxy & MITM CONNECT Tests":
     check parsed2.port == 9091
     check parsed2.workerThreads == 24
     check parsed2.defaultHeaders == false
+
+  test "F-01: Upstream Set-Cookie does not leak across separate proxy clients":
+    # Client A receives Set-Cookie from upstream
+    let cmdA = curlBin & " -sS -x " & quoteShell(proxyUrl) &
+               " " & quoteShell(upstreamHttpBase & "/set-cookie")
+    let (outA, codeA) = execCmdEx(cmdA)
+    check codeA == 0
+    check parseJson(outA)["ok"].getBool() == true
+
+    # Client B sends several requests to cover worker pool threads and must never inherit Client A's cookie
+    for _ in 0 ..< 6:
+      let cmdB = curlBin & " -sS -x " & quoteShell(proxyUrl) &
+                 " " & quoteShell(upstreamHttpBase & "/get-cookie")
+      let (outB, codeB) = execCmdEx(cmdB)
+      check codeB == 0
+      check parseJson(outB)["cookie"].getStr() == ""
+
+  test "F-02: Non-loopback bind requires auth unless allowUnauthenticated is set":
+    var cfg = initDefaultProxyConfig()
+    cfg.bindAddr = "0.0.0.0"
+    cfg.authCredentials = ""
+    cfg.allowUnauthenticated = false
+    expect ValueError:
+      validateProxyConfig(cfg)
+
+    cfg.authCredentials = "alice:secret"
+    validateProxyConfig(cfg)
+
+    cfg.authCredentials = ""
+    cfg.allowUnauthenticated = true
+    validateProxyConfig(cfg)
+
+    cfg.bindAddr = "127.0.0.1"
+    cfg.allowUnauthenticated = false
+    validateProxyConfig(cfg)
+
+  test "F-02: Proxy-Authorization enforces 407 on missing or invalid credentials":
+    let authProxyPort = 19081
+    var authCfg = initDefaultProxyConfig()
+    authCfg.bindAddr = "127.0.0.1"
+    authCfg.port = authProxyPort
+    authCfg.verifySsl = false
+    authCfg.caDir = testCaDir
+    authCfg.authCredentials = "alice:s3cr3t!"
+    authCfg.workerThreads = 2
+    var authThread: Thread[ProxyServerArgs]
+    createThread(authThread, runProxyThread, ProxyServerArgs(cfg: authCfg))
+    sleep(200)
+
+    # 1. Missing Proxy-Authorization -> 407 with Proxy-Authenticate header
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(authProxyPort))
+      sock.send("GET " & upstreamHttpBase & "/echo HTTP/1.1\r\nHost: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\nConnection: close\r\n\r\n")
+      let statusLine = sock.recvLine()
+      check statusLine.startsWith("HTTP/1.1 407 Proxy Authentication Required")
+      var sawChallenge = false
+      while true:
+        let line = sock.recvLine()
+        if line == "\r\n" or line == "\n" or line == "":
+          break
+        if line.toLowerAscii().startsWith("proxy-authenticate: basic"):
+          sawChallenge = true
+      check sawChallenge
+
+    # 2. Wrong credentials -> 407
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(authProxyPort))
+      let badAuth = encode("alice:wrong")
+      sock.send("GET " & upstreamHttpBase & "/echo HTTP/1.1\r\nHost: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\nProxy-Authorization: Basic " & badAuth & "\r\nConnection: close\r\n\r\n")
+      let statusLine = sock.recvLine()
+      check statusLine.startsWith("HTTP/1.1 407 Proxy Authentication Required")
+
+    # 3. Valid credentials -> 200
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(authProxyPort))
+      let goodAuth = encode("alice:s3cr3t!")
+      sock.send("GET " & upstreamHttpBase & "/echo HTTP/1.1\r\nHost: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\nProxy-Authorization: Basic " & goodAuth & "\r\nConnection: close\r\n\r\n")
+      let statusLine = sock.recvLine()
+      check statusLine.startsWith("HTTP/1.1 200 OK")
+
+  test "F-03: Security-sensitive header overrides are gated and cannot weaken operator controls":
+    var base = initDefaultProxyConfig()
+    base.verifySsl = true
+    base.safeRedirects = true
+    base.followRedirects = false
+    base.upstreamProxy = "http://corp-proxy:3128"
+    base.allowUnsafeHeaders = false
+
+    let ov = extractOverridesFromHeaders(@[
+      ("X-Verify-Ssl", "false"),
+      ("X-Safe-Redirects", "false"),
+      ("X-Follow-Redirects", "true"),
+      ("X-Proxy", "socks5://attacker:1080"),
+      ("X-Timeout-Ms", "999999999")
+    ])
+    let r1 = resolveRequestConfig(base, ov)
+    check r1.verifySsl == true
+    check r1.safeRedirects == true
+    check r1.followRedirects == false
+    check r1.upstreamProxy == "http://corp-proxy:3128"
+    check r1.timeoutMs == MaxRequestTimeoutMs
+
+    # Even with allowUnsafeHeaders=true, operator verifySsl/safeRedirects cannot be weakened
+    base.allowUnsafeHeaders = true
+    let r2 = resolveRequestConfig(base, ov)
+    check r2.verifySsl == true
+    check r2.safeRedirects == true
+    check r2.followRedirects == true
+    check r2.upstreamProxy == "socks5://attacker:1080"
+
+    let ovLowTimeout = extractOverridesFromHeaders(@[("X-Timeout-Ms", "5")])
+    check resolveRequestConfig(base, ovLowTimeout).timeoutMs == MinRequestTimeoutMs
+
+  test "F-04: Oversized Content-Length returns 413 without OOM and excessive headers return 431":
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(proxyPort))
+      sock.send("POST " & upstreamHttpBase & "/echo HTTP/1.1\r\n" &
+                "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+                "Content-Length: 999999999999\r\n" &
+                "Connection: close\r\n\r\n")
+      let statusLine = sock.recvLine()
+      check statusLine.startsWith("HTTP/1.1 413 Payload Too Large")
+
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(proxyPort))
+      var req = "GET " & upstreamHttpBase & "/echo HTTP/1.1\r\nHost: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n"
+      for i in 0 ..< (MaxHeaderCount + 5):
+        req.add("X-Flood-" & $i & ": v\r\n")
+      req.add("Connection: close\r\n\r\n")
+      sock.send(req)
+      let statusLine = sock.recvLine()
+      check statusLine.startsWith("HTTP/1.1 431 Request Header Fields Too Large")
+
+  test "F-06 & F-09: Hostname SAN injection, port validation, IPv6 authority, and bounded cert cache":
+    check isValidHostTarget("example.com")
+    check isValidHostTarget("sub-1.example.co.uk")
+    check isValidHostTarget("127.0.0.1")
+    check isValidHostTarget("::1")
+    check not isValidHostTarget("evil.com,DNS:bank.com")
+    check not isValidHostTarget("127.0.0.1,IP:10.0.0.1")
+    check not isValidHostTarget("foo/bar")
+    check not isValidHostTarget("-bad.example.com")
+    check not isValidHostTarget("a..b.com")
+
+    expect CertError:
+      discard getOrCreateHostCert(testCaDir, "evil.com,DNS:bank.com")
+
+    # Collision-free filenames
+    check sanitizeHostFilename("a_b") != sanitizeHostFilename("a:b")
+    check sanitizeHostFilename("a/b") != sanitizeHostFilename("a_b")
+
+    # IPv6 authority formatting & port validation
+    let (h6, p6, ok6) = parseConnectAuthority("[::1]:8443")
+    check ok6 and h6 == "::1" and p6 == 8443
+    check formatAuthority(h6, p6, 443) == "[::1]:8443"
+    check formatAuthority("::1", 443, 443) == "[::1]"
+
+    let (_, _, badPortHigh) = parseConnectAuthority("example.com:99999")
+    check not badPortHigh
+    let (_, _, badPortZero) = parseConnectAuthority("example.com:0")
+    check not badPortZero
+    let (_, _, badPortAlpha) = parseConnectAuthority("example.com:abc")
+    check not badPortAlpha
+
+    # End-to-end CONNECT rejects SAN injection and invalid port with 400
+    for target in ["evil.com,DNS:bank.com:443", "example.com:99999"]:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(proxyPort))
+      sock.send("CONNECT " & target & " HTTP/1.1\r\nHost: " & target & "\r\n\r\n")
+      let statusLine = sock.recvLine()
+      check statusLine.startsWith("HTTP/1.1 400 Bad Request")
+
+    # Bounded disk cache eviction
+    let boundedCaDir = getTempDir() / "nimper_proxy_test_bounded_ca"
+    if dirExists(boundedCaDir):
+      removeDir(boundedCaDir)
+    discard ensureRootCa(boundedCaDir)
+    for i in 1 .. 5:
+      discard getOrCreateHostCert(boundedCaDir, "host" & $i & ".example.test", maxCachedCerts = 3)
+    var crtCount = 0
+    for kind, path in walkDir(boundedCaDir / "hosts"):
+      if kind == pcFile and path.endsWith(".crt"):
+        inc crtCount
+    check crtCount <= 3
+    removeDir(boundedCaDir)
+
+  test "F-07: MITM CONNECT rejects authority mismatch and scheme downgrade with 421":
+    let reqDowngrade = ParsedHttpRequest(
+      httpMethod: "GET",
+      rawTarget: "http://example.com/secret",
+      httpVersion: "HTTP/1.1",
+      headers: @[("Host", "example.com")]
+    )
+    let (_, st1) = buildMitmTargetUrl(reqDowngrade, "example.com")
+    check st1 == 421
+
+    let reqMismatch = ParsedHttpRequest(
+      httpMethod: "GET",
+      rawTarget: "/secret",
+      httpVersion: "HTTP/1.1",
+      headers: @[("Host", "other.example.com")]
+    )
+    let (_, st2) = buildMitmTargetUrl(reqMismatch, "example.com")
+    check st2 == 421
+
+    let reqOk = ParsedHttpRequest(
+      httpMethod: "GET",
+      rawTarget: "/ok",
+      httpVersion: "HTTP/1.1",
+      headers: @[("Host", "example.com:443")]
+    )
+    let (u3, st3) = buildMitmTargetUrl(reqOk, "example.com")
+    check st3 == 0 and u3 == "https://example.com/ok"
+
+  test "F-08: Request smuggling rejected with 400 and Connection-nominated hop headers stripped":
+    # Conflicting Content-Length
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(proxyPort))
+      sock.send("POST " & upstreamHttpBase & "/echo HTTP/1.1\r\n" &
+                "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+                "Content-Length: 5\r\n" &
+                "Content-Length: 10\r\n" &
+                "Connection: close\r\n\r\n12345")
+      check sock.recvLine().startsWith("HTTP/1.1 400 Bad Request")
+
+    # Simultaneous Transfer-Encoding and Content-Length
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(proxyPort))
+      sock.send("POST " & upstreamHttpBase & "/echo HTTP/1.1\r\n" &
+                "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+                "Transfer-Encoding: chunked\r\n" &
+                "Content-Length: 5\r\n" &
+                "Connection: close\r\n\r\n0\r\n\r\n")
+      check sock.recvLine().startsWith("HTTP/1.1 400 Bad Request")
+
+    # Response header sanitization & Connection-nominated hop-by-hop stripping
+    check sanitizeHeaderValue("ok\r\nInjected: evil") == "okInjected: evil"
+    check not isValidHeaderName("Bad Name")
+    check not isValidHeaderName("Bad\r\nName")
+
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(proxyPort))
+      sock.send("GET " & upstreamHttpBase & "/hop-headers HTTP/1.1\r\n" &
+                "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+                "Connection: close\r\n\r\n")
+      check sock.recvLine().startsWith("HTTP/1.1 200 OK")
+      var seenHopSecret = false
+      var seenEndToEnd = false
+      while true:
+        let line = sock.recvLine()
+        if line == "\r\n" or line == "\n" or line == "":
+          break
+        let lower = line.toLowerAscii()
+        if lower.startsWith("x-hop-secret:"):
+          seenHopSecret = true
+        if lower.startsWith("x-end-to-end:"):
+          seenEndToEnd = true
+      check not seenHopSecret
+      check seenEndToEnd
+
+  test "F-10: Cert CA rotation invalidates cache, status JSON escapes quotes, CLI rejects bad int":
+    # CA rotation invalidates cached leaf cert
+    let rotCaDir = getTempDir() / "nimper_proxy_test_rot_ca"
+    if dirExists(rotCaDir):
+      removeDir(rotCaDir)
+    discard ensureRootCa(rotCaDir)
+    let firstPair = getOrCreateHostCert(rotCaDir, "rotate.example.test")
+    let firstPem = readFile(firstPair.certPath)
+    removeFile(rotCaDir / "ca.crt")
+    removeFile(rotCaDir / "ca.key")
+    discard ensureRootCa(rotCaDir)
+    let secondPair = getOrCreateHostCert(rotCaDir, "rotate.example.test")
+    let secondPem = readFile(secondPair.certPath)
+    check firstPem != secondPem
+    removeDir(rotCaDir)
+
+    # /__nimper_proxy/status returns valid JSON
+    block:
+      var sock = newSocket()
+      defer: sock.close()
+      sock.connect("127.0.0.1", Port(proxyPort))
+      sock.send("GET /__nimper_proxy/status HTTP/1.1\r\nHost: 127.0.0.1:" & $proxyPort & "\r\nConnection: close\r\n\r\n")
+      check sock.recvLine().startsWith("HTTP/1.1 200 OK")
+      while true:
+        let line = sock.recvLine()
+        if line == "\r\n" or line == "\n" or line == "":
+          break
+      let body = sock.recvLine()
+      let j = parseJson(body)
+      check j["status"].getStr() == "ok"
+
+    # CLI parser raises descriptive ValueError on non-numeric int args
+    expect ValueError:
+      discard parseCliConfig(@["--port", "notanumber"])
+    expect ValueError:
+      discard parseCliConfig(@["-w", "abc"])
+    expect ValueError:
+      discard parseCliConfig(@["--timeout", "xyz"])
