@@ -676,3 +676,134 @@ suite "nimper-proxy: Forward Proxy & MITM CONNECT Tests":
       discard parseCliConfig(@["-w", "abc"])
     expect ValueError:
       discard parseCliConfig(@["--timeout", "xyz"])
+
+  test "Keep-alive reactor prevents worker starvation for both HTTP and HTTPS MITM tunnels":
+    let reactorProxyPort = 19082
+    var rCfg = initDefaultProxyConfig()
+    rCfg.bindAddr = "127.0.0.1"
+    rCfg.port = reactorProxyPort
+    rCfg.workerThreads = 2 # Tiny 2-worker pool
+    rCfg.verifySsl = false
+    rCfg.caDir = testCaDir
+    rCfg.clientReadTimeoutMs = 10_000
+    var rThread: Thread[ProxyServerArgs]
+    createThread(rThread, runProxyThread, ProxyServerArgs(cfg: rCfg))
+    sleep(200)
+
+    proc drainHttpResp(s: net.Socket): string =
+      result = s.recvLine()
+      var cLen = 0
+      while true:
+        let l = s.recvLine()
+        if l == "\r\n" or l == "\n" or l.len == 0:
+          break
+        let c = l.find(':')
+        if c > 0 and cmpIgnoreCase(l[0 ..< c].strip(), "content-length") == 0:
+          cLen = parseInt(l[c + 1 .. ^1].strip())
+      if cLen > 0:
+        discard s.recv(cLen)
+
+    # Open 4 idle plain-HTTP keep-alive sockets (2x the 2-worker pool)
+    var idleHttpSocks: seq[net.Socket] = @[]
+    for _ in 0 ..< 4:
+      var s = newSocket()
+      s.connect("127.0.0.1", Port(reactorProxyPort))
+      s.send("GET " & upstreamHttpBase & "/echo HTTP/1.1\r\n" &
+             "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+             "Connection: keep-alive\r\n\r\n")
+      check drainHttpResp(s).startsWith("HTTP/1.1 200 OK")
+      idleHttpSocks.add(s)
+
+    # Open 3 idle HTTPS MITM keep-alive tunnels on the same 2-worker pool
+    var idleTlsSocks: seq[net.Socket] = @[]
+    var idleTlsCtxs: seq[SslContext] = @[]
+    let httpsAuth = "127.0.0.1:" & $int(httpsUpstreamPort)
+    for _ in 0 ..< 3:
+      var s = newSocket()
+      var ctx = newContext(verifyMode = CVerifyNone)
+      s.connect("127.0.0.1", Port(reactorProxyPort))
+      s.send("CONNECT " & httpsAuth & " HTTP/1.1\r\nHost: " & httpsAuth & "\r\n\r\n")
+      check s.recvLine().startsWith("HTTP/1.1 200")
+      while true:
+        let l = s.recvLine()
+        if l == "\r\n" or l == "\n" or l.len == 0:
+          break
+      wrapConnectedSocket(ctx, s, handshakeAsClient, "127.0.0.1")
+      s.send("GET /echo HTTP/1.1\r\nHost: " & httpsAuth & "\r\nConnection: keep-alive\r\n\r\n")
+      check drainHttpResp(s).startsWith("HTTP/1.1 200 OK")
+      idleTlsSocks.add(s)
+      idleTlsCtxs.add(ctx)
+
+    defer:
+      for s in idleHttpSocks:
+        try: s.close() except CatchableError: discard
+      for s in idleTlsSocks:
+        try: s.close() except CatchableError: discard
+      for c in idleTlsCtxs:
+        try: c.destroyContext() except CatchableError: discard
+
+    # Give the workers a moment to park all 7 idle sockets in epoll
+    sleep(50)
+
+    # Now send a brand-new request on the 2-worker proxy while all 7 keep-alive sockets sit idle
+    let t0 = epochTime()
+    block:
+      var fresh = newSocket()
+      defer: fresh.close()
+      fresh.connect("127.0.0.1", Port(reactorProxyPort))
+      fresh.send("GET " & upstreamHttpBase & "/echo HTTP/1.1\r\n" &
+                 "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+                 "Connection: close\r\n\r\n")
+      check drainHttpResp(fresh).startsWith("HTTP/1.1 200 OK")
+    let elapsed = epochTime() - t0
+    check elapsed < 1.0
+
+    # Verify parked plain HTTP and parked HTTPS MITM sockets resume cleanly on a second request
+    idleHttpSocks[0].send("GET " & upstreamHttpBase & "/echo HTTP/1.1\r\n" &
+                          "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+                          "Connection: close\r\n\r\n")
+    check drainHttpResp(idleHttpSocks[0]).startsWith("HTTP/1.1 200 OK")
+
+    idleTlsSocks[0].send("GET /echo HTTP/1.1\r\nHost: " & httpsAuth & "\r\nConnection: close\r\n\r\n")
+    check drainHttpResp(idleTlsSocks[0]).startsWith("HTTP/1.1 200 OK")
+
+  test "Cached SslContext reuse and large POST body zero-copy read":
+    # Cached SslContext returns valid independent contexts and cleans up cleanly
+    let ctx1 = getOrCreateServerSslContext(testCaDir, "127.0.0.1")
+    let ctx2 = getOrCreateServerSslContext(testCaDir, "127.0.0.1")
+    check ctx1 != nil and ctx2 != nil
+    ctx1.destroyContext()
+    ctx2.destroyContext()
+
+    # 256 KiB POST body integrity via zero-copy readBoundedExact
+    let bigBody = repeat('Z', 256 * 1024)
+    var sock = newSocket()
+    defer: sock.close()
+    sock.connect("127.0.0.1", Port(proxyPort))
+    sock.send("POST " & upstreamHttpBase & "/echo HTTP/1.1\r\n" &
+              "Host: 127.0.0.1:" & $int(httpUpstreamPort) & "\r\n" &
+              "Content-Length: " & $bigBody.len & "\r\n" &
+              "Connection: close\r\n\r\n")
+    var sent = 0
+    while sent < bigBody.len:
+      let n = sock.send(unsafeAddr bigBody[sent], bigBody.len - sent)
+      check n > 0
+      sent += n
+    check sock.recvLine().startsWith("HTTP/1.1 200 OK")
+    var cLen = 0
+    while true:
+      let l = sock.recvLine()
+      if l == "\r\n" or l == "\n" or l.len == 0:
+        break
+      let c = l.find(':')
+      if c > 0 and cmpIgnoreCase(l[0 ..< c].strip(), "content-length") == 0:
+        cLen = parseInt(l[c + 1 .. ^1].strip())
+    var respBody = newString(cLen)
+    var gotTotal = 0
+    while gotTotal < cLen:
+      let got = sock.recv(addr respBody[gotTotal], cLen - gotTotal)
+      check got > 0
+      gotTotal += got
+    let data = parseJson(respBody)
+    check data["body"].getStr().len == bigBody.len
+    check data["body"].getStr()[0] == 'Z' and data["body"].getStr()[^1] == 'Z'
