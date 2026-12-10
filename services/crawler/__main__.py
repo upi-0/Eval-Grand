@@ -1,10 +1,15 @@
+import os
 import pika
+from dotenv import load_dotenv
 from .scripts.gather import callback
 
+load_dotenv()
+
 EXCHANGE = "crawler"
+RABBITMQ_HOST = os.getenv("RABBITMQ_HOST") or "localhost"
 
 connection = pika.BlockingConnection(
-    pika.ConnectionParameters(host="localhost")
+    pika.ConnectionParameters(host=RABBITMQ_HOST)
 )
 channel = connection.channel()
 workers = [
