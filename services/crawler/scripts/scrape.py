@@ -9,4 +9,5 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     scraper = SCRAPER[payload["target"]]()
     
     for post in scraper.scrape_process(payload):
-        print(post.url)
+        print(post)
+        print("")

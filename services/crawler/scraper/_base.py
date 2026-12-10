@@ -38,8 +38,8 @@ class Scraper:
             )
         return result    
 
-    def _scrape(self, data: ScrapeData) -> PostInformation:
-        print("Warning: Not Implemented. Seeding from user")
+    def _scrape(self, data: ScrapeData) -> Iterable[PostInformation] | PostInformation:
+        print("Warning: Not Implemented. Scraping page")
         return []
 
     @property
@@ -47,12 +47,28 @@ class Scraper:
         return self._login_cookie()
 
     # Callback
-    def scrape_process(self, browser_output: list[dict]) -> Iterable[PostInformation]:
-        for bo in browser_output:
+    def scrape_process(self, browser_output: dict | list[dict]) -> Iterable[PostInformation]:
+        if isinstance(browser_output, dict):
+            if "data" in browser_output and isinstance(browser_output["data"], list):
+                items = browser_output["data"]
+            elif "url" in browser_output and "html" in browser_output:
+                items = [browser_output]
+            else:
+                items = []
+        else:
+            items = browser_output
+
+        for bo in items:
             data = ScrapeData(
                 url=bo["url"],
                 html=bo["html"],
                 cookie=bo["cookie"],
                 target=bo["target"]
-            )            
-            yield self._scrape(data)
+            )
+            result = self._scrape(data)
+            if result is None:
+                continue
+            if isinstance(result, PostInformation):
+                yield result
+            else:
+                yield from result

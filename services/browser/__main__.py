@@ -6,19 +6,16 @@ from random import randrange
 
 from selenium import webdriver
 from urllib import parse
-# from selenium.webdriver.firefox.options import Options
-# from selenium.webdriver.chromium.options import ChromiumOptions
 from selenium.webdriver.chrome.options import Options
 from pika.spec import BasicProperties
 from pika.channel import Channel
-from selenium.common.exceptions import TimeoutException
 
 # Stealth script injected before every document loads via CDP
 STEALTH_JS = Path(__file__).with_name("stealth.js").read_text(encoding="utf-8")
 
 # Define Browser Driver
 options = Options()
-options.add_argument("--headless=new")
+# options.add_argument("--headless=new")
 options.add_argument("--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36")
 options.add_argument("--proxy-server=http://localhost:56767")
 options.add_argument("--ignore-certificate-errors")
@@ -59,7 +56,6 @@ channel.queue_bind(
 def callback(ch: Channel, method, properties: BasicProperties, body):
     payload: dict = json.loads(body)
     urls: list[str] = payload["urls"]
-    delay = 2 + randrange(1, 5)
     set_cookie = "cookie" in payload.keys()
     browser_output = []
 
@@ -78,8 +74,9 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
                 driver.execute_cdp_cmd("Network.setCookie", c)
         
         driver.execute_cdp_cmd("Page.navigate", {"url": url})
-        time.sleep(delay)
+        time.sleep(2 + randrange(1, 5))
         driver.execute_cdp_cmd("Page.stopLoading", {})
+        driver.get_screenshot_as_file("xxx.png")
 
         cookies = driver.execute_cdp_cmd("Network.getCookies", {"urls": [url]})["cookies"]
         browser_output.append(
@@ -92,11 +89,16 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
         )
 
     print("OUT", payload["urls"])
-    ch.basic_publish(
-        exchange=payload["continue_to"]["exchange"],
-        routing_key=payload["continue_to"]["route_key"],
-        body=json.dumps(browser_output)
-    )
+    target = payload.get("target") or (parse.urlsplit(urls[0]).hostname if urls else "")
+    output_payload = {
+        "target": target,
+        "data": browser_output,
+    }
+    # ch.basic_publish(
+    #     exchange=payload["continue_to"]["exchange"],
+    #     routing_key=payload["continue_to"]["route_key"],
+    #     body=json.dumps(output_payload)
+    # )
     ch.basic_ack(delivery_tag=method.delivery_tag)
 
 channel.basic_consume(

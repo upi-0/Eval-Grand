@@ -18,10 +18,11 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     
     target: str = payload["target"]
     tags: list[str] = payload.get("tags", [])
-    scraper = SCRAPER["instagram"]()
+    scraper = SCRAPER[target]()
     urls: list[str] = list(scraper.tag_url(tags))
 
     browser_loadpage_payload = {
+        "target": target,
         "urls": urls,
         "cookie": scraper.cookie,
         "continue_to": {
