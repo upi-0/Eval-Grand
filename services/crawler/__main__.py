@@ -2,6 +2,7 @@ import os
 import pika
 from dotenv import load_dotenv
 from .scripts.gather import callback
+from .scripts.scrape import callback as scrape_callback
 
 load_dotenv()
 
@@ -21,6 +22,9 @@ workers = [
         "name": "fulfill",
         "callback": print,
         "auto_act": False
+    }, {
+        "name": "scrape",
+        "callback": scrape_callback,
     }
 ]
 
