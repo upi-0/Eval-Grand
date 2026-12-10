@@ -58,7 +58,7 @@ channel.queue_bind(
 # Define Callback
 def callback(ch: Channel, method, properties: BasicProperties, body):
     payload: dict = json.loads(body)
-    urls = payload["urls"]
+    urls: list[str] = payload["urls"]
     delay = 2 + randrange(1, 5)
     set_cookie = "cookie" in payload.keys()
     browser_output = []
@@ -86,7 +86,8 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
             {
                 "url": url,
                 "html": driver.page_source,
-                "cookie": cookies
+                "cookie": cookies,
+                "target": parse.urlsplit(url).hostname
             }
         )
 

@@ -2,13 +2,9 @@ import json
 
 from pika.spec import BasicProperties
 from pika.channel import Channel
-from ..scraper import InstagramScraper
+from ..scraper import SCRAPER
 from ..output import *
 from ..pipeline import *
-
-SCRAPER = {
-    "instagram": InstagramScraper()
-}
 
 PIPELINE = {
     "default": [
@@ -22,7 +18,7 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     
     target: str = payload["target"]
     tags: list[str] = payload.get("tags", [])
-    scraper = SCRAPER["instagram"]
+    scraper = SCRAPER["instagram"]()
     urls: list[str] = list(scraper.tag_url(tags))
 
     browser_loadpage_payload = {

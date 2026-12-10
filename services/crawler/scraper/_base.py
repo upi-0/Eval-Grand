@@ -10,6 +10,7 @@ class ScrapeData:
     url: str
     html: str
     cookie: list[dict[str, Any]]
+    target: str
 
 class Scraper:
     host: str
@@ -37,7 +38,7 @@ class Scraper:
             )
         return result    
 
-    def _scrape(self, data: ScrapeData) -> Iterable[PostInformation]:
+    def _scrape(self, data: ScrapeData) -> PostInformation:
         print("Warning: Not Implemented. Seeding from user")
         return []
 
@@ -46,6 +47,12 @@ class Scraper:
         return self._login_cookie()
 
     # Callback
-    def scrape_process(self, browser_output: list[ScrapeData]) -> Iterable[PostInformation]:
+    def scrape_process(self, browser_output: list[dict]) -> Iterable[PostInformation]:
         for bo in browser_output:
-            self._scrape(browser_output)
+            data = ScrapeData(
+                url=bo["url"],
+                html=bo["html"],
+                cookie=bo["cookie"],
+                target=bo["target"]
+            )            
+            yield self._scrape(data)
