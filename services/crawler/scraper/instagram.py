@@ -161,6 +161,7 @@ class InstagramScraper(Scraper):
     def __init__(self):
         super().__init__()
         self.client = get_client()
+        self.host = "instagram.com"
 
     def _login_cookie(self) -> list[dict[str, Any]]:
         if getattr(self, "client", None) is None or not _has_session_auth(self.client):
@@ -195,6 +196,16 @@ class InstagramScraper(Scraper):
             }
 
         return list(cookies_by_name.values())
+
+    def user_url(self, user) -> Iterable[str]:
+        return [
+            f"/{user}/"
+        ]
+    
+    def _tag_url(self, tag):
+        for t in tag:
+            yield f"/explore/search/keyword/?q=%23" + t
+        
 
     def _fetch_hashtag_medias(self, tag: str, amount: int = 5) -> list[Media]:
         clean_tag = tag.lstrip("#").strip()
