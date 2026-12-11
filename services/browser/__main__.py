@@ -3,6 +3,7 @@ import json
 import time
 from pathlib import Path
 from random import randrange
+from ..bob import BlockObject
 
 from selenium import webdriver
 from urllib import parse
@@ -15,7 +16,7 @@ STEALTH_JS = Path(__file__).with_name("stealth.js").read_text(encoding="utf-8")
 
 # Define Browser Driver
 options = Options()
-# options.add_argument("--headless=new")
+options.add_argument("--headless=new")
 options.add_argument("--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36")
 options.add_argument("--proxy-server=http://localhost:56767")
 options.add_argument("--ignore-certificate-errors")
@@ -58,6 +59,8 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     urls: list[str] = payload["urls"]
     set_cookie = "cookie" in payload.keys()
     browser_output = []
+    target = payload.get("target") or (parse.urlsplit(urls[0]).hostname if urls else "")
+    bob = BlockObject(dir="eg-dump/html/" + target)
 
     # ch.basic_ack(delivery_tag=method.delivery_tag)
     # return
@@ -82,23 +85,22 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
         browser_output.append(
             {
                 "url": url,
-                "html": driver.page_source,
+                "html": bob.put(driver.page_source),
                 "cookie": cookies,
                 "target": parse.urlsplit(url).hostname
             }
         )
 
     print("OUT", payload["urls"])
-    target = payload.get("target") or (parse.urlsplit(urls[0]).hostname if urls else "")
     output_payload = {
         "target": target,
         "data": browser_output,
     }
-    # ch.basic_publish(
-    #     exchange=payload["continue_to"]["exchange"],
-    #     routing_key=payload["continue_to"]["route_key"],
-    #     body=json.dumps(output_payload)
-    # )
+    ch.basic_publish(
+        exchange=payload["continue_to"]["exchange"],
+        routing_key=payload["continue_to"]["route_key"],
+        body=json.dumps(output_payload)
+    )
     ch.basic_ack(delivery_tag=method.delivery_tag)
 
 channel.basic_consume(

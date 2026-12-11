@@ -1,5 +1,5 @@
 from .instagram import InstagramScraper
-from ._base import Scraper
+from ._base import Scraper, ScrapeData
 
 SCRAPER = {
     "instagram": InstagramScraper,

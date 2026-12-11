@@ -118,6 +118,33 @@ class BlockObject:
 
     def put(
         self,
+        content: str | bytes,
+        key: str = "",
+    ) -> str:
+        """Upload raw string or bytes content as an object.
+
+        Returns the stored object key (including its file extension).
+        """
+        if isinstance(content, str):
+            data = content.encode("utf-8")
+            ext = ".txt"
+        else:
+            data = content
+            ext = _DEFAULT_EXT
+
+        object_key = _resolve_key(key, ext)
+        remote_path = self._remote_path(object_key)
+
+        with self._maybe_quiet():
+            self._api.batch_bucket_files(
+                bucket_id=self.repo,
+                add=[(data, remote_path)],
+                token=self._token,
+            )
+        return object_key
+
+    def put_file(
+        self,
         path: Path | str,
         headers: dict | None = None,
         key: str = "",
