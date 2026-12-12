@@ -58,49 +58,46 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     payload: dict = json.loads(body)
     urls: list[str] = payload["urls"]
     set_cookie = "cookie" in payload.keys()
-    browser_output = []
     target = payload.get("target") or (parse.urlsplit(urls[0]).hostname if urls else "")
     bob = BlockObject(dir="eg-dump/html/" + target)
+    continue_exchange = payload["continue_to"]["exchange"]
+    continue_route_key = payload["continue_to"]["route_key"]
 
     # ch.basic_ack(delivery_tag=method.delivery_tag)
     # return
 
     for url in urls:
         print("IN", url)
+        try:
+            if set_cookie:
+                driver.execute_cdp_cmd("Network.enable", {})
+                for cookie in payload["cookie"]:
+                    c = dict(cookie)
+                    if "url" not in c and "domain" not in c:
+                        c["url"] = url
+                    driver.execute_cdp_cmd("Network.setCookie", c)
 
-        if set_cookie:
-            driver.execute_cdp_cmd("Network.enable", {})
-            for cookie in payload["cookie"]:
-                c = dict(cookie)
-                if "url" not in c and "domain" not in c:
-                    c["url"] = url
-                driver.execute_cdp_cmd("Network.setCookie", c)
-        
-        driver.execute_cdp_cmd("Page.navigate", {"url": url})
-        time.sleep(2 + randrange(1, 5))
-        driver.execute_cdp_cmd("Page.stopLoading", {})
-        driver.get_screenshot_as_file("xxx.png")
+            driver.execute_cdp_cmd("Page.navigate", {"url": url})
+            time.sleep(2 + randrange(1, 5))
+            driver.execute_cdp_cmd("Page.stopLoading", {})
+            driver.get_screenshot_as_file("xxx.png")
 
-        cookies = driver.execute_cdp_cmd("Network.getCookies", {"urls": [url]})["cookies"]
-        browser_output.append(
-            {
+            cookies = driver.execute_cdp_cmd("Network.getCookies", {"urls": [url]})["cookies"]
+            output_payload = {
+                "target": target,
                 "url": url,
                 "html": bob.put(driver.page_source),
                 "cookie": cookies,
-                "target": parse.urlsplit(url).hostname
             }
-        )
+            ch.basic_publish(
+                exchange=continue_exchange,
+                routing_key=continue_route_key,
+                body=json.dumps(output_payload)
+            )
+            print("OUT", url)
+        except Exception as e:
+            print(f"ERR {url}: {e}")
 
-    print("OUT", payload["urls"])
-    output_payload = {
-        "target": target,
-        "data": browser_output,
-    }
-    ch.basic_publish(
-        exchange=payload["continue_to"]["exchange"],
-        routing_key=payload["continue_to"]["route_key"],
-        body=json.dumps(output_payload)
-    )
     ch.basic_ack(delivery_tag=method.delivery_tag)
 
 channel.basic_consume(
