@@ -1,0 +1,5 @@
+huggingface-hub==2.6.0
+pika==1.5.1
+python-dotenv==1.2.4
+requests==2.34.2
+selenium==4.54.0

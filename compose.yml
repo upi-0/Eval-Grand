@@ -25,5 +25,27 @@ services:
       retries: 5
     restart: unless-stopped
 
+  browser:
+    build:
+      context: .
+      dockerfile: services/browser/Dockerfile
+    deploy:
+      replicas: 3
+    init: true
+    shm_size: 1gb
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      proxy:
+        condition: service_started
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_HEARTBEAT: 600
+      PROXY_URL: http://proxy:8080
+      HF_REPO: ${HF_REPO}
+      HF_TOKEN: ${HF_TOKEN}
+    restart: unless-stopped
+
 volumes:
   rabbitmq_data:
