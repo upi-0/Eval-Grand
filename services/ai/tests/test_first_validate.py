@@ -1,0 +1,562 @@
+from __future__ import annotations
+
+import base64
+import io
+import json
+import subprocess
+import unittest
+from dataclasses import asdict
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import requests
+from PIL import Image
+
+from services.ai.config import (
+    AIConfig,
+    AgyConfig,
+    DecisionConfig,
+    FirstValidateCriteriaConfig,
+    RabbitMQConfig,
+    StorageConfig,
+)
+from services.ai.decision import (
+    Box,
+    Choice,
+    DecisionAPIError,
+    DecisionClient,
+    DecisionResponse,
+    ImageAsset,
+    Noul,
+    Score,
+)
+from services.ai.harness import AgyHarness
+from services.ai.media import (
+    MediaDownloadError,
+    PreparedThumbnail,
+    fetch_and_prepare_jev_image,
+    upload_thumbnail_to_bob,
+)
+from services.ai.schemas import PostPayload, SecondValidateResult
+from services.ai.scripts.first_validate import callback as first_validate_callback
+from services.ai.storage import ValidationRepository
+from services.crawler.output import PostInformation
+
+
+def _make_image_bytes(fmt: str = "PNG") -> bytes:
+    img = Image.new("RGB", (8, 8), color=(120, 40, 200))
+    buf = io.BytesIO()
+    img.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def _make_config(require_location: bool = False) -> AIConfig:
+    return AIConfig(
+        rabbitmq=RabbitMQConfig(),
+        decision=DecisionConfig(
+            base_url="https://api.typesafe.ai",
+            endpoint="systemone",
+            api_key="test-key",
+            model="jev-1.14",
+            max_retries=2,
+            retry_backoff=0.0,
+        ),
+        first_validate=FirstValidateCriteriaConfig(
+            pilot_region="Kota Bandung",
+            min_actionable=0.5,
+            min_thumbnail_match=0.45,
+            min_location_context=0.5,
+            require_location_in_caption=require_location,
+        ),
+        storage=StorageConfig(db_path=":memory:", bob_max_retries=2, bob_retry_backoff=0.0),
+        agy=AgyConfig(binary="agy", model="gemini-pro", effort="medium", timeout_seconds=60),
+    )
+
+
+def _mock_http_response(status_code: int = 200, json_body: dict | None = None, content: bytes = b"") -> MagicMock:
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.content = content
+    resp.text = json.dumps(json_body) if json_body is not None else ""
+    if json_body is not None:
+        resp.json.return_value = json_body
+    else:
+        resp.json.side_effect = ValueError("No JSON")
+    if status_code >= 400:
+        resp.raise_for_status.side_effect = requests.HTTPError(f"HTTP {status_code}")
+    else:
+        resp.raise_for_status.return_value = None
+    return resp
+
+
+class TestDecisionClient(unittest.TestCase):
+    def test_typesafe_endpoint_and_image_header_and_primitives(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.post.return_value = _mock_http_response(
+            200,
+            {
+                "id": "req-1",
+                "model": "jev-1.14",
+                "answers": {
+                    "is_ok": {"type": "noul", "noul": 0.88},
+                    "cat": {
+                        "type": "choice",
+                        "choice": "public_infrastructure",
+                        "probabilities": {"public_infrastructure": 0.9, "not_actionable": 0.1},
+                        "confidence": 0.9,
+                    },
+                    "sev": {"type": "score", "score": 2.5, "confidence": 0.8},
+                    "loc": {"type": "box", "boxes": [{"x": 1, "y": 2, "w": 3, "h": 4}], "confidence": 0.7},
+                },
+                "usage": {"input_tokens": 100, "output_tokens": 12},
+            },
+        )
+        cfg = DecisionConfig(base_url="https://api.typesafe.ai", endpoint="systemone", api_key="ts-key")
+        client = DecisionClient(config=cfg, session=session, sleep_fn=lambda _: None)
+
+        resp = client.evaluate(
+            state={"caption": "Jalan rusak", "thumbnail": "thumb_01"},
+            questions={
+                "is_ok": Noul("Is actionable?"),
+                "cat": Choice("Category?", {"public_infrastructure": "Road", "not_actionable": "Ad"}),
+                "sev": Score("Severity?", criteria=["low", "med", "high"]),
+                "loc": Box("Locate pothole in thumb_01"),
+            },
+            assets={"thumb_01": ImageAsset(format="jpg", data_base64="AAAA")},
+        )
+
+        called_url = session.post.call_args.args[0]
+        called_headers = session.post.call_args.kwargs["headers"]
+        self.assertEqual(called_url, "https://api.typesafe.ai/v1/systemone")
+        self.assertEqual(called_headers["TypeSafe-Danger-Zone-Images"], "true")
+        self.assertAlmostEqual(resp.get_noul("is_ok"), 0.88)
+        self.assertEqual(resp.get_choice("cat").choice, "public_infrastructure")
+        self.assertAlmostEqual(resp.get_score("sev").score, 2.5)
+        self.assertEqual(len(resp.get_box("loc").boxes), 1)
+
+    def test_openrouter_endpoint_without_assets_omits_image_header(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.post.return_value = _mock_http_response(
+            200,
+            {"answers": {"result": {"type": "noul", "noul": 0.75}}},
+        )
+        cfg = DecisionConfig(
+            base_url="https://openrouter.ai",
+            endpoint="decisions",
+            api_key="or-key",
+            model="typesafe/jev-1.14",
+        )
+        client = DecisionClient(config=cfg, session=session, sleep_fn=lambda _: None)
+        score = client.noul("Jalan rusak", "Is actionable?")
+
+        self.assertAlmostEqual(score, 0.75)
+        self.assertEqual(session.post.call_args.args[0], "https://openrouter.ai/api/alpha/decisions")
+        self.assertNotIn("TypeSafe-Danger-Zone-Images", session.post.call_args.kwargs["headers"])
+
+    def test_custom_baseurl_and_custom_endpoint_path(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.post.return_value = _mock_http_response(
+            200,
+            {"answers": {"result": {"type": "noul", "noul": 0.91}}},
+        )
+        cfg = DecisionConfig(
+            base_url="https://decision-proxy.internal/",
+            endpoint="/v2/custom/decide",
+            api_key="custom-key",
+            model="custom-jev",
+        )
+        client = DecisionClient(config=cfg, session=session, sleep_fn=lambda _: None)
+        score = client.noul("Jalan rusak", "Is actionable?")
+
+        self.assertAlmostEqual(score, 0.91)
+        self.assertEqual(session.post.call_args.args[0], "https://decision-proxy.internal/v2/custom/decide")
+
+    def test_transient_retry_then_success_and_non_transient_400(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.post.side_effect = [
+            _mock_http_response(503, {"error": "unavailable"}),
+            _mock_http_response(200, {"answers": {"result": {"type": "noul", "noul": 0.6}}}),
+        ]
+        cfg = DecisionConfig(api_key="k", max_retries=2, retry_backoff=0.0)
+        client = DecisionClient(config=cfg, session=session, sleep_fn=lambda _: None)
+        self.assertAlmostEqual(client.noul("s", "q"), 0.6)
+        self.assertEqual(session.post.call_count, 2)
+
+        session.post.reset_mock(side_effect=True)
+        session.post.return_value = _mock_http_response(400, {"error": "bad request"})
+        with self.assertRaises(DecisionAPIError) as ctx:
+            client.noul("s", "q")
+        self.assertFalse(ctx.exception.transient)
+        self.assertEqual(session.post.call_count, 1)
+
+
+class TestMediaAndStorage(unittest.TestCase):
+    def test_png_and_webp_normalization(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.get.return_value = _mock_http_response(200, content=_make_image_bytes("PNG"))
+        prep_png = fetch_and_prepare_jev_image("https://cdn.example/img.png", session=session)
+        self.assertEqual(prep_png.fmt, "png")
+        self.assertEqual(prep_png.asset.format, "png")
+
+        session.get.return_value = _mock_http_response(200, content=_make_image_bytes("WEBP"))
+        prep_webp = fetch_and_prepare_jev_image("https://cdn.example/img.webp", session=session)
+        self.assertEqual(prep_webp.fmt, "jpg")
+        self.assertEqual(prep_webp.asset.format, "jpg")
+        self.assertTrue(len(base64.b64decode(prep_webp.asset.data_base64)) > 0)
+
+    def test_upload_thumbnail_to_bob_passes_suffixed_key_and_retries(self) -> None:
+        bob_instance = MagicMock()
+        bob_instance.put.side_effect = [RuntimeError("temp"), "abc.jpg"]
+        factory = MagicMock(return_value=bob_instance)
+
+        key = upload_thumbnail_to_bob(
+            b"bytes",
+            "jpg",
+            "instagram",
+            max_retries=2,
+            retry_backoff=0.0,
+            bob_factory=factory,
+            sleep_fn=lambda _: None,
+        )
+        self.assertEqual(key, "abc.jpg")
+        factory.assert_called_with(dir="eg-dump/thumbnails/instagram")
+        passed_key = bob_instance.put.call_args.kwargs["key"]
+        self.assertTrue(passed_key.endswith(".jpg"))
+
+    def test_sqlite_repository_crud(self) -> None:
+        repo = ValidationRepository(db_path=":memory:")
+        post = PostPayload(source="instagram", url="https://ig/p/1", caption="Jalan rusak")
+        from services.ai.schemas import FirstValidateResult
+
+        res = FirstValidateResult(
+            post_url="https://ig/p/1",
+            source="instagram",
+            matched=True,
+            reason="ok",
+            evaluated_caption=True,
+            evaluated_thumbnail=False,
+            thumbnail_bob="thumb.jpg",
+        )
+        saved = repo.save_first_validate(post, res)
+        self.assertEqual(saved.status, "matched")
+        self.assertTrue(repo.exists("https://ig/p/1"))
+        self.assertEqual(len(repo.list_by_status("matched")), 1)
+
+        updated = repo.update_second_validate(
+            "https://ig/p/1",
+            status="auto_publish",
+            scores_or_result={"priority_score": 0.9},
+        )
+        self.assertIsNotNone(updated)
+        self.assertEqual(updated.stage, "second_validate")
+        self.assertTrue(repo.delete_by_url("https://ig/p/1"))
+        self.assertFalse(repo.exists("https://ig/p/1"))
+        repo.close()
+
+
+class TestFirstValidateRouter(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cfg = _make_config()
+        self.repo = ValidationRepository(db_path=":memory:")
+        self.ch = MagicMock()
+        self.method = SimpleNamespace(delivery_tag=42)
+        self.props = SimpleNamespace()
+        self.thumb = PreparedThumbnail(
+            raw_bytes=_make_image_bytes("JPEG"),
+            fmt="jpg",
+            asset=ImageAsset(format="jpg", data_base64="AAAA"),
+        )
+
+    def tearDown(self) -> None:
+        self.repo.close()
+
+    def _matched_decision(self) -> DecisionResponse:
+        return DecisionResponse.from_dict(
+            {
+                "answers": {
+                    "thumbnail_matches_caption": {"type": "noul", "noul": 0.92},
+                    "thumbnail_actionable": {"type": "noul", "noul": 0.85},
+                    "caption_actionable": {"type": "noul", "noul": 0.90},
+                    "caption_has_context_and_location": {"type": "noul", "noul": 0.80},
+                    "complaint_category": {
+                        "type": "choice",
+                        "choice": "public_infrastructure",
+                        "probabilities": {"public_infrastructure": 0.9, "not_actionable": 0.1},
+                        "confidence": 0.9,
+                    },
+                }
+            }
+        )
+
+    def _rejected_decision(self) -> DecisionResponse:
+        return DecisionResponse.from_dict(
+            {
+                "answers": {
+                    "thumbnail_matches_caption": {"type": "noul", "noul": 0.8},
+                    "thumbnail_actionable": {"type": "noul", "noul": 0.1},
+                    "caption_actionable": {"type": "noul", "noul": 0.1},
+                    "caption_has_context_and_location": {"type": "noul", "noul": 0.1},
+                    "complaint_category": {
+                        "type": "choice",
+                        "choice": "not_actionable",
+                        "probabilities": {"not_actionable": 0.95},
+                        "confidence": 0.95,
+                    },
+                }
+            }
+        )
+
+    def test_happy_path_matched_uploads_bob_and_publishes_to_fulfill(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        client.evaluate.return_value = self._matched_decision()
+        upload_fn = MagicMock(return_value="bob-key-123.jpg")
+
+        post = PostInformation(
+            source="instagram",
+            url="https://instagram.com/p/abc/",
+            taken_at="2026-12-12T10:00:00Z",
+            caption="Jalan berlubang di Kecamatan Coblong",
+            thumbnail_bob="https://cdn.example/img.jpg",
+            metadata={"code": "abc"},
+        )
+
+        first_validate_callback(
+            self.ch,
+            self.method,
+            self.props,
+            json.dumps(asdict(post)).encode("utf-8"),
+            config=self.cfg,
+            repo=self.repo,
+            decision_client=client,
+            fetch_image_fn=lambda _: self.thumb,
+            upload_bob_fn=upload_fn,
+        )
+
+        upload_fn.assert_called_once()
+        self.ch.basic_publish.assert_called_once()
+        pub_kwargs = self.ch.basic_publish.call_args.kwargs
+        self.assertEqual(pub_kwargs["exchange"], "crawler")
+        self.assertEqual(pub_kwargs["routing_key"], "fulfill")
+        forwarded = json.loads(pub_kwargs["body"])
+        self.assertEqual(forwarded["thumbnail_bob"], "bob-key-123.jpg")
+        self.assertTrue(forwarded["metadata"]["first_validate"]["matched"])
+        self.ch.basic_ack.assert_called_once_with(42)
+
+        stored = self.repo.get_by_url("https://instagram.com/p/abc/")
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored.status, "matched")
+
+    def test_rejected_post_skips_bob_and_fulfill_and_saves_rejected(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        client.evaluate.return_value = self._rejected_decision()
+        upload_fn = MagicMock()
+
+        body = json.dumps(
+            {
+                "source": "instagram",
+                "url": "https://instagram.com/p/promo/",
+                "caption": "Diskon kopi 50% hari ini!",
+                "thumbnail_bob": "https://cdn.example/promo.jpg",
+            }
+        ).encode("utf-8")
+
+        first_validate_callback(
+            self.ch,
+            self.method,
+            self.props,
+            body,
+            config=self.cfg,
+            repo=self.repo,
+            decision_client=client,
+            fetch_image_fn=lambda _: self.thumb,
+            upload_bob_fn=upload_fn,
+        )
+
+        upload_fn.assert_not_called()
+        self.ch.basic_publish.assert_not_called()
+        self.ch.basic_ack.assert_called_once_with(42)
+        self.assertEqual(self.repo.get_by_url("https://instagram.com/p/promo/").status, "rejected")
+
+    def test_duplicate_post_skips_jev_bob_and_publish(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        client.evaluate.return_value = self._rejected_decision()
+        body = json.dumps(
+            {"source": "instagram", "url": "https://instagram.com/p/dup/", "caption": "Promo"}
+        ).encode("utf-8")
+
+        first_validate_callback(
+            self.ch, self.method, self.props, body, config=self.cfg, repo=self.repo, decision_client=client
+        )
+        self.assertEqual(client.evaluate.call_count, 1)
+
+        self.ch.reset_mock()
+        first_validate_callback(
+            self.ch, self.method, self.props, body, config=self.cfg, repo=self.repo, decision_client=client
+        )
+        self.assertEqual(client.evaluate.call_count, 1)
+        self.ch.basic_publish.assert_not_called()
+        self.ch.basic_ack.assert_called_once_with(42)
+
+    def test_edge_case_missing_url_skips_early(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        body = json.dumps({"source": "instagram", "url": None, "caption": "Ada jalan rusak"}).encode("utf-8")
+        first_validate_callback(
+            self.ch, self.method, self.props, body, config=self.cfg, repo=self.repo, decision_client=client
+        )
+        client.evaluate.assert_not_called()
+        self.ch.basic_ack.assert_called_once_with(42)
+
+    def test_edge_case_both_caption_and_thumbnail_empty_short_circuits_rejected(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        body = json.dumps(
+            {"source": None, "url": "https://instagram.com/p/empty/", "caption": None, "thumbnail_bob": None}
+        ).encode("utf-8")
+        first_validate_callback(
+            self.ch, self.method, self.props, body, config=self.cfg, repo=self.repo, decision_client=client
+        )
+        client.evaluate.assert_not_called()
+        self.ch.basic_publish.assert_not_called()
+        self.ch.basic_ack.assert_called_once_with(42)
+        stored = self.repo.get_by_url("https://instagram.com/p/empty/")
+        self.assertEqual(stored.status, "rejected")
+        self.assertEqual(stored.source, "unknown")
+
+    def test_edge_case_caption_none_thumbnail_only(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        client.evaluate.return_value = DecisionResponse.from_dict(
+            {
+                "answers": {
+                    "thumbnail_actionable": {"type": "noul", "noul": 0.88},
+                    "complaint_category": {
+                        "type": "choice",
+                        "choice": "public_infrastructure",
+                        "probabilities": {"public_infrastructure": 0.9},
+                        "confidence": 0.9,
+                    },
+                }
+            }
+        )
+        upload_fn = MagicMock(return_value="only-thumb.jpg")
+        body = json.dumps(
+            {
+                "source": None,
+                "url": "https://instagram.com/p/thumbonly/",
+                "caption": None,
+                "thumbnail_bob": "https://cdn.example/pothole.jpg",
+                "metadata": None,
+            }
+        ).encode("utf-8")
+
+        first_validate_callback(
+            self.ch,
+            self.method,
+            self.props,
+            body,
+            config=self.cfg,
+            repo=self.repo,
+            decision_client=client,
+            fetch_image_fn=lambda _: self.thumb,
+            upload_bob_fn=upload_fn,
+        )
+        asked_keys = set(client.evaluate.call_args.kwargs["questions"].keys())
+        self.assertEqual(asked_keys, {"thumbnail_actionable", "complaint_category"})
+        upload_fn.assert_called_once()
+        forwarded = json.loads(self.ch.basic_publish.call_args.kwargs["body"])
+        self.assertEqual(forwarded["source"], "unknown")
+        self.assertEqual(forwarded["thumbnail_bob"], "only-thumb.jpg")
+
+    def test_edge_case_thumbnail_download_failure_falls_back_to_caption_only(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        client.evaluate.return_value = DecisionResponse.from_dict(
+            {
+                "answers": {
+                    "caption_actionable": {"type": "noul", "noul": 0.85},
+                    "caption_has_context_and_location": {"type": "noul", "noul": 0.75},
+                    "complaint_category": {
+                        "type": "choice",
+                        "choice": "public_service",
+                        "probabilities": {"public_service": 0.85},
+                        "confidence": 0.85,
+                    },
+                }
+            }
+        )
+        upload_fn = MagicMock()
+
+        def failing_fetch(_url: str) -> PreparedThumbnail:
+            raise MediaDownloadError("404 expired")
+
+        body = json.dumps(
+            {
+                "source": "instagram",
+                "url": "https://instagram.com/p/fallback/",
+                "caption": "Layanan puskesmas Kecamatan Sukajadi tutup jam 10 pagi",
+                "thumbnail_bob": "https://cdn.example/expired.jpg",
+            }
+        ).encode("utf-8")
+
+        first_validate_callback(
+            self.ch,
+            self.method,
+            self.props,
+            body,
+            config=self.cfg,
+            repo=self.repo,
+            decision_client=client,
+            fetch_image_fn=failing_fetch,
+            upload_bob_fn=upload_fn,
+        )
+        self.assertIsNone(client.evaluate.call_args.kwargs["assets"])
+        upload_fn.assert_not_called()
+        forwarded = json.loads(self.ch.basic_publish.call_args.kwargs["body"])
+        self.assertIsNone(forwarded["thumbnail_bob"])
+        self.ch.basic_ack.assert_called_once_with(42)
+
+    def test_transient_jev_failure_nacks_with_requeue_and_does_not_save_db(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        client.evaluate.side_effect = DecisionAPIError("503", status_code=503, transient=True)
+        body = json.dumps(
+            {"source": "instagram", "url": "https://instagram.com/p/transient/", "caption": "Jalan rusak"}
+        ).encode("utf-8")
+
+        first_validate_callback(
+            self.ch, self.method, self.props, body, config=self.cfg, repo=self.repo, decision_client=client
+        )
+        self.ch.basic_nack.assert_called_once_with(42, requeue=True)
+        self.assertFalse(self.repo.exists("https://instagram.com/p/transient/"))
+
+
+class TestAgyHarness(unittest.TestCase):
+    def test_build_command_and_validate_second_validate_result(self) -> None:
+        sample = {
+            "post_url": "https://instagram.com/p/abc/",
+            "valid_location": True,
+            "matched_region_entity": "Kecamatan Coblong, Kota Bandung",
+            "target_agency": "Dinas Bina Marga",
+            "is_recent_incident": True,
+            "is_genuine_complaint": True,
+            "sensitivity_tier": "public_service",
+            "priority_score": 0.86,
+            "redacted_summary": "Jalan berlubang membahayakan pengendara di Coblong.",
+            "publishing_decision": "auto_publish",
+        }
+        fake_proc = subprocess.CompletedProcess(
+            args=["agy"], returncode=0, stdout=json.dumps(sample), stderr=""
+        )
+        runner = MagicMock(return_value=fake_proc)
+        harness = AgyHarness(
+            config=AgyConfig(binary="agy", model="gemini-pro", effort="medium", timeout_seconds=90),
+            runner=runner,
+        )
+
+        res = harness.run("Validate this post", response_model=SecondValidateResult)
+        cmd = runner.call_args.args[0]
+        self.assertEqual(cmd[:5], ["agy", "-p", "Validate this post", "--output-format", "json"])
+        self.assertIn("--json-schema", cmd)
+        self.assertIn("--print-timeout", cmd)
+        self.assertIsInstance(res.parsed, SecondValidateResult)
+        self.assertEqual(res.parsed.target_agency, "Dinas Bina Marga")
+
+
+if __name__ == "__main__":
+    unittest.main()

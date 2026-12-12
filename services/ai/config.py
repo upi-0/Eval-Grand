@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Optional
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _parse_bool(value: Optional[str], default: bool = False) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class RabbitMQConfig:
+    host: str = "localhost"
+    port: int = 5672
+    heartbeat: int = 600
+    connect_retries: int = 15
+    retry_delay: float = 2.0
+    ai_exchange: str = "ai"
+    crawler_exchange: str = "crawler"
+    fulfill_routing_key: str = "fulfill"
+
+    @classmethod
+    def from_env(cls) -> "RabbitMQConfig":
+        return cls(
+            host=os.getenv("RABBITMQ_HOST") or "localhost",
+            port=int(os.getenv("RABBITMQ_PORT") or "5672"),
+            heartbeat=int(os.getenv("RABBITMQ_HEARTBEAT") or "600"),
+            connect_retries=int(os.getenv("RABBITMQ_CONNECT_RETRIES") or "15"),
+            retry_delay=float(os.getenv("RABBITMQ_RETRY_DELAY") or "2.0"),
+            ai_exchange=os.getenv("AI_EXCHANGE") or "ai",
+            crawler_exchange=os.getenv("AI_CRAWLER_EXCHANGE") or "crawler",
+            fulfill_routing_key=os.getenv("AI_CRAWLER_FULFILL_ROUTING_KEY") or "fulfill",
+        )
+
+
+@dataclass(frozen=True)
+class DecisionConfig:
+    base_url: str = "https://api.typesafe.ai"
+    endpoint: str = "systemone"
+    api_key: str = ""
+    model: str = "jev-1.14"
+    timeout: float = 30.0
+    max_retries: int = 2
+    retry_backoff: float = 0.5
+
+    @classmethod
+    def from_env(cls) -> "DecisionConfig":
+        base_url = (os.getenv("AI_DECISION_BASEURL") or "https://api.typesafe.ai").strip()
+        endpoint = (os.getenv("AI_DECISION_ENDPOINT") or "systemone").strip()
+        api_key = (os.getenv("AI_DECISION_API_KEY") or "").strip()
+        model = (os.getenv("AI_DECISION_MODEL") or "jev-1.14").strip()
+
+        return cls(
+            base_url=base_url,
+            endpoint=endpoint,
+            api_key=api_key,
+            model=model,
+            timeout=float(os.getenv("AI_DECISION_TIMEOUT") or "30.0"),
+            max_retries=int(os.getenv("AI_DECISION_MAX_RETRIES") or "2"),
+            retry_backoff=float(os.getenv("AI_DECISION_RETRY_BACKOFF") or "0.5"),
+        )
+
+
+@dataclass(frozen=True)
+class FirstValidateCriteriaConfig:
+    pilot_region: str = "Indonesia (Wilayah Percontohan)"
+    min_actionable: float = 0.5
+    min_thumbnail_match: float = 0.45
+    min_location_context: float = 0.5
+    require_location_in_caption: bool = False
+
+    @classmethod
+    def from_env(cls) -> "FirstValidateCriteriaConfig":
+        return cls(
+            pilot_region=os.getenv("AI_PILOT_REGION") or "Indonesia (Wilayah Percontohan)",
+            min_actionable=float(os.getenv("AI_FIRST_VALIDATE_MIN_ACTIONABLE") or "0.5"),
+            min_thumbnail_match=float(os.getenv("AI_FIRST_VALIDATE_MIN_MATCH") or "0.45"),
+            min_location_context=float(os.getenv("AI_FIRST_VALIDATE_MIN_LOCATION") or "0.5"),
+            require_location_in_caption=_parse_bool(
+                os.getenv("AI_FIRST_VALIDATE_REQUIRE_LOCATION"), default=False
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class StorageConfig:
+    db_path: str = "services/ai/data/validation.sqlite3"
+    bob_max_retries: int = 2
+    bob_retry_backoff: float = 0.5
+
+    @classmethod
+    def from_env(cls) -> "StorageConfig":
+        return cls(
+            db_path=os.getenv("AI_DB_PATH") or "services/ai/data/validation.sqlite3",
+            bob_max_retries=int(os.getenv("AI_BOB_MAX_RETRIES") or "2"),
+            bob_retry_backoff=float(os.getenv("AI_BOB_RETRY_BACKOFF") or "0.5"),
+        )
+
+
+@dataclass(frozen=True)
+class AgyConfig:
+    binary: str = "agy"
+    model: Optional[str] = None
+    effort: Optional[str] = None
+    timeout_seconds: int = 120
+    sandbox: bool = False
+
+    @classmethod
+    def from_env(cls) -> "AgyConfig":
+        model = (os.getenv("AI_AGY_MODEL") or "").strip() or None
+        effort = (os.getenv("AI_AGY_EFFORT") or "").strip() or None
+        return cls(
+            binary=os.getenv("AI_AGY_BIN") or "agy",
+            model=model,
+            effort=effort,
+            timeout_seconds=int(os.getenv("AI_AGY_TIMEOUT_SECONDS") or "120"),
+            sandbox=_parse_bool(os.getenv("AI_AGY_SANDBOX"), default=False),
+        )
+
+
+@dataclass(frozen=True)
+class AIConfig:
+    rabbitmq: RabbitMQConfig
+    decision: DecisionConfig
+    first_validate: FirstValidateCriteriaConfig
+    storage: StorageConfig
+    agy: AgyConfig
+
+    @classmethod
+    def from_env(cls) -> "AIConfig":
+        return cls(
+            rabbitmq=RabbitMQConfig.from_env(),
+            decision=DecisionConfig.from_env(),
+            first_validate=FirstValidateCriteriaConfig.from_env(),
+            storage=StorageConfig.from_env(),
+            agy=AgyConfig.from_env(),
+        )
