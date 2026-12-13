@@ -1,3 +1,4 @@
+from dataclasses import asdict
 import json
 
 from pika.spec import BasicProperties
@@ -7,6 +8,10 @@ from ..output import PostInformation
 
 from services.bob import BlockObject
 import requests
+
+AI_EXCHANGE = "ai"
+FIRST_VALIDATE_ROUTING_KEY = "first_validate"
+
 
 def callback(ch: Channel, method, properties: BasicProperties, body):
     browser_output: dict | list[dict] = json.loads(body)
@@ -26,6 +31,12 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
 
     bob = BlockObject(dir="eg-dump/html/" + browser_output["target"])
 
+    ch.exchange_declare(
+        exchange=AI_EXCHANGE,
+        exchange_type="direct",
+        durable=True,
+    )
+
     for bo in items:
         html = requests.get(
             bob.get(bo["html"])
@@ -44,5 +55,10 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
         for post in result:
             print(post.url)
             print(
-                list(post.metadata.keys())
+                list(post.metadata.keys()) if post.metadata else []
+            )
+            ch.basic_publish(
+                exchange=AI_EXCHANGE,
+                routing_key=FIRST_VALIDATE_ROUTING_KEY,
+                body=json.dumps(asdict(post)),
             )

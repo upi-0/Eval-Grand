@@ -1,4 +1,6 @@
 .sessionid
+*.sqlite3
+
 .venv
 .env
 
