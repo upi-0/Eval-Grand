@@ -72,6 +72,7 @@ Berdasarkan kajian pada [abstract.md](./abstract.md), terdapat ketimpangan struk
     - Jika postingan hanya berupa Foto. Mengambil 1 Frame: Foto Postingan.
 2. **OCR:** Mengekstrak teks di setiap Frame guna mendapatkan konteks yang lebih banyak.
 3. **Comments:** Dimanfaatkan oleh AI untuk melengkapi konteks yang sering hilang di caption utama (misalnya warga menyebutkan nama jalan, patokan lokasi, atau waktu kejadian di kolom komentar).
+4. **Fields:** Mengelengkapi seluruh data wajib seperti caption, image thumbnail, tanggal diupload, uploader.
 
 ### Pilar 2B: Second Validate (`Location, Context, Date, Relevance` + Guardrails)
 1. **Validasi 4 Dimensi:**
