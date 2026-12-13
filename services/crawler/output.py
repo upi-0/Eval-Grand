@@ -7,6 +7,10 @@ from typing import (
 class PostComment:
     post_id: str
     text: str
+    author: Optional[str] = None
+    author_id: Optional[str] = None
+    timestamp: Optional[str] = None
+    like_count: Optional[int] = None
 
 @dataclass
 class PostFrame:
@@ -15,8 +19,16 @@ class PostFrame:
 
 @dataclass
 class PostData:
-    thumbnail_frames: list[PostFrame] = None
+    thumbnail_frames: Optional[list[PostFrame]] = None
     comments: Optional[list[PostComment]] = None
+    uploader: Optional[str] = None
+    uploader_id: Optional[str] = None
+    channel: Optional[str] = None
+    media_type: Optional[str] = None
+    like_count: Optional[int] = None
+    comment_count: Optional[int] = None
+    title: Optional[str] = None
+    duration: Optional[float] = None
 
     @property
     def lack(self) -> list[str]: 
@@ -30,15 +42,15 @@ class PostData:
 class PostInformation:
     source: str
     url: str
-    taken_at: str
-    caption: str
-    thumbnail_bob: str
-    data: PostData = None
+    taken_at: Optional[str]
+    caption: Optional[str]
+    thumbnail_bob: Optional[str]
+    data: Optional[PostData] = None
     metadata: Optional[dict] = None
     followed_tags: Optional[list[str]] = None
-    looked_up = False
+    looked_up: bool = False
 
-    def fill_followed_tags(self, returning=True) -> "PostData" | None:
+    def fill_followed_tags(self, returning=True) -> "PostInformation | None":
         if self.caption is None:
             return self
 
@@ -51,7 +63,7 @@ class PostInformation:
                 .strip()
                 .split(" ")
         ):
-            if word.startswith("#"):
+            if word.startswith("#") and word not in self.followed_tags:
                 self.followed_tags.append(word)
 
         if returning:

@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field
 class PostCommentPayload(BaseModel):
     post_id: Optional[str] = None
     text: Optional[str] = None
+    author: Optional[str] = None
+    author_id: Optional[str] = None
+    timestamp: Optional[str] = None
+    like_count: Optional[int] = None
 
 
 class PostFramePayload(BaseModel):
@@ -18,6 +22,14 @@ class PostFramePayload(BaseModel):
 class PostDataPayload(BaseModel):
     thumbnail_frames: Optional[list[PostFramePayload]] = None
     comments: Optional[list[PostCommentPayload]] = None
+    uploader: Optional[str] = None
+    uploader_id: Optional[str] = None
+    channel: Optional[str] = None
+    media_type: Optional[str] = None
+    like_count: Optional[int] = None
+    comment_count: Optional[int] = None
+    title: Optional[str] = None
+    duration: Optional[float] = None
 
 
 class PostPayload(BaseModel):

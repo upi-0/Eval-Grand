@@ -551,8 +551,7 @@ class InstagramScraper(Scraper):
             caption = (
                 media.get("caption")
                 or _extract_caption_from_meta(meta.get("og:description") or meta.get("description"))
-                or media.get("accessibility_caption")
-                or ""
+                or None
             )
             thumbnail = (
                 media.get("thumbnail_url")
@@ -580,6 +579,7 @@ class InstagramScraper(Scraper):
                 "like_count",
                 "comment_count",
                 "video_url",
+                "accessibility_caption",
             ):
                 if key in media and media[key] is not None:
                     metadata[key] = media[key]
@@ -625,12 +625,8 @@ class InstagramScraper(Scraper):
             media = embedded_medias.get(code, {})
             post_url = f"https://www.instagram.com/{kind}/{code}/"
 
-            caption = (
-                media.get("caption")
-                or anchor.get("img_alt")
-                or media.get("accessibility_caption")
-                or ""
-            )
+            caption = media.get("caption") or None
+            alt_text = anchor.get("img_alt") or media.get("accessibility_caption")
             taken_at = (
                 media.get("taken_at")
                 or anchor.get("taken_at")
@@ -662,6 +658,8 @@ class InstagramScraper(Scraper):
             }
             if video_url:
                 metadata["video_url"] = video_url
+            if alt_text:
+                metadata["alt_text"] = alt_text
             if anchor.get("labels"):
                 metadata["labels"] = anchor["labels"]
             for key in ("id", "pk", "username", "full_name", "product_type", "like_count", "comment_count"):
@@ -682,7 +680,7 @@ class InstagramScraper(Scraper):
             for rank, (code, media) in enumerate(embedded_medias.items(), 1):
                 post_url = f"https://www.instagram.com/p/{code}/"
                 taken_at = media.get("taken_at") or ""
-                caption = media.get("caption") or media.get("accessibility_caption") or ""
+                caption = media.get("caption") or None
                 thumbnail = media.get("thumbnail_url") or media.get("video_url") or ""
                 metadata = {
                     "rank": rank,
@@ -703,6 +701,7 @@ class InstagramScraper(Scraper):
                     "like_count",
                     "comment_count",
                     "video_url",
+                    "accessibility_caption",
                 ):
                     if key in media and media[key] is not None:
                         metadata[key] = media[key]
