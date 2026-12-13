@@ -27,8 +27,6 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     else:
         items = browser_output
 
-    print("MANA ANJING", len(items))
-
     bob = BlockObject(dir="eg-dump/html/" + browser_output["target"])
 
     ch.exchange_declare(
@@ -53,10 +51,6 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
             continue
 
         for post in result:
-            print(post.url)
-            print(
-                list(post.metadata.keys()) if post.metadata else []
-            )
             ch.basic_publish(
                 exchange=AI_EXCHANGE,
                 routing_key=FIRST_VALIDATE_ROUTING_KEY,
