@@ -66,7 +66,7 @@ Berdasarkan kajian pada [abstract.md](./abstract.md), terdapat ketimpangan struk
     - Apakah Caption cocok dengan kriteria postingan yang harus ditindak lanjuti.
     - Validasi Caption harus meliputi konteks nyata, adanya informasi lokasi seperti kecamatan, dll.
 
-### Pilar 1A: Crawl Fullfill (`Comments, OCR, Frames`)
+### Pilar 1B: Crawl Fullfill (`Comments, OCR, Frames`)
 1. **Frames:** Mengambil Maximal 3 frame dari sebuah Postingan.
     - Jika postingan merupakan Video. Mengambil 3 Frame: 2 Frame di timestamp acak + thumbnail.
     - Jika postingan hanya berupa Foto. Mengambil 1 Frame: Foto Postingan.
