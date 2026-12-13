@@ -129,6 +129,10 @@ Jev 1.14 supports image inputs via the `assets` dictionary:
 
 - **Required HTTP Header:** `TypeSafe-Danger-Zone-Images: true`
 - **Supported Formats:** `"png"`, `"jpg"`, or `"jpeg"` (other formats such as `webp` should be converted to JPEG before encoding).
+- **Dimensions & Size Limits (Client-Side Normalization Required):** Jev 1.14 does **not** auto-resize images and rejects invalid dimensions with HTTP `400`:
+  - Each side (width and height) must be within **`280–1568` px** (minimum total area `78,400` px²). Standard Instagram Reels thumbnails (`1080×1920`) exceed `1568` px and will fail unless downscaled.
+  - Decoded image size must be **`<= 16 MiB`**.
+  - `services/ai/media.py` (`fetch_and_prepare_jev_image`) automatically applies EXIF transposition, proportional downscaling/upscaling (or letterboxing for extreme aspect ratios > 5.6:1), and format normalization before base64 encoding.
 - **Encoding:** Standard base64 string **without** a `data:image/...;base64,` URI prefix.
 - **Reference Matching:** Each key in `assets` (e.g., `"thumb_01"`) acts as a plain-text placeholder token embedded in `state`, `instructions`, or `criteria`.
 
