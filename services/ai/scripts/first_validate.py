@@ -261,20 +261,18 @@ def callback(
         upload_bob_fn=upload_bob_fn,
     )
 
-    if outcome.forwarded_payload is not None:
+    if outcome.forwarded_payload is not None and outcome.result.matched:
         ch.exchange_declare(
             exchange=config.rabbitmq.crawler_exchange,
             exchange_type="direct",
             durable=True,
         )
-        # ch.basic_publish(
-        #     exchange=config.rabbitmq.crawler_exchange,
-        #     routing_key=config.rabbitmq.fulfill_routing_key,
-        #     body=json.dumps(outcome.forwarded_payload),
-        # )
-        if outcome.result.matched:
-            print(outcome.forwarded_payload)
-
+        ch.basic_publish(
+            exchange=config.rabbitmq.crawler_exchange,
+            routing_key=config.rabbitmq.fulfill_routing_key,
+            body=json.dumps(outcome.forwarded_payload),
+        )
+        
     if outcome.ack:
         ch.basic_ack(method.delivery_tag)
     else:
