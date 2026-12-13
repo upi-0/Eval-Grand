@@ -70,9 +70,10 @@ def build_first_validate_questions(
     if has_thumbnail:
         questions["thumbnail_actionable"] = Noul(
             instructions=(
-                "Does the image referenced in `thumbnail` depict a real public "
-                "infrastructure hazard, public service failure, or alleged official/legal "
-                f"violation relevant for follow-up in {pilot_region} (not an ad, meme, or unrelated selfie)?"
+                # "Does the image referenced in `thumbnail` depict a real public "
+                # "infrastructure hazard, public service failure, or alleged official/legal "
+                # f"violation relevant for follow-up in {pilot_region} (not an ad, meme, or unrelated selfie)?"
+                f"Does the image referenced in `thumbnail` located in {pilot_region} (not an ad, meme, or unrelated selfie)?"
             )
         )
 

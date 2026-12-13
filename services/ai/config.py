@@ -72,7 +72,7 @@ class DecisionConfig:
 class FirstValidateCriteriaConfig:
     pilot_region: str = "Indonesia (Wilayah Percontohan)"
     min_actionable: float = 0.5
-    min_thumbnail_match: float = 0.45
+    min_thumbnail_match: float = 0.35
     min_location_context: float = 0.5
     require_location_in_caption: bool = False
 

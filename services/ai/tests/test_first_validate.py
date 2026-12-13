@@ -43,8 +43,8 @@ from services.ai.storage import ValidationRepository
 from services.crawler.output import PostInformation
 
 
-def _make_image_bytes(fmt: str = "PNG") -> bytes:
-    img = Image.new("RGB", (8, 8), color=(120, 40, 200))
+def _make_image_bytes(fmt: str = "PNG", size: tuple[int, int] = (512, 512)) -> bytes:
+    img = Image.new("RGB", size, color=(120, 40, 200))
     buf = io.BytesIO()
     img.save(buf, format=fmt)
     return buf.getvalue()
@@ -73,10 +73,44 @@ def _make_config(require_location: bool = False) -> AIConfig:
     )
 
 
-def _mock_http_response(status_code: int = 200, json_body: dict | None = None, content: bytes = b"") -> MagicMock:
+def _make_mp4_bytes(size: tuple[int, int] = (1080, 1920), duration: float = 2.0) -> bytes:
+    w, h = size
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(suffix=".mp4", delete=True) as tmp:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c=blue:s={w}x{h}:d={duration}",
+                "-c:v",
+                "mpeg4",
+                "-pix_fmt",
+                "yuv420p",
+                tmp.name,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return tmp.read()
+
+
+def _mock_http_response(
+    status_code: int = 200,
+    json_body: dict | None = None,
+    content: bytes = b"",
+    headers: dict[str, str] | None = None,
+) -> MagicMock:
     resp = MagicMock()
     resp.status_code = status_code
     resp.content = content
+    resp.headers = dict(headers or {})
     resp.text = json.dumps(json_body) if json_body is not None else ""
     if json_body is not None:
         resp.json.return_value = json_body
@@ -203,6 +237,55 @@ class TestMediaAndStorage(unittest.TestCase):
         self.assertEqual(prep_webp.fmt, "jpg")
         self.assertEqual(prep_webp.asset.format, "jpg")
         self.assertTrue(len(base64.b64decode(prep_webp.asset.data_base64)) > 0)
+
+    def test_jev_image_dimension_normalization(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        cases = [
+            ((1080, 1920), (882, 1568)),   # Instagram Reel portrait -> downscale to max 1568
+            ((2000, 2000), (1568, 1568)),  # Oversized square -> downscale to 1568x1568
+            ((150, 150), (280, 280)),      # Undersized -> upscale to 280x280
+            ((2000, 100), (1568, 280)),    # Extreme aspect ratio -> downscale + pad short side
+            ((512, 512), (512, 512)),      # Valid size -> unchanged
+        ]
+        for orig_size, expected_size in cases:
+            session.get.return_value = _mock_http_response(
+                200, content=_make_image_bytes("JPEG", size=orig_size)
+            )
+            prep = fetch_and_prepare_jev_image("https://cdn.example/img.jpg", session=session)
+            decoded = base64.b64decode(prep.asset.data_base64)
+            with Image.open(io.BytesIO(decoded)) as out_img:
+                self.assertEqual(out_img.size, expected_size, f"Failed for input size {orig_size}")
+                self.assertGreaterEqual(out_img.width, 280)
+                self.assertGreaterEqual(out_img.height, 280)
+                self.assertLessEqual(out_img.width, 1568)
+                self.assertLessEqual(out_img.height, 1568)
+
+    def test_mp4_video_frame_extraction_and_short_video_fallback(self) -> None:
+        session = MagicMock(spec=requests.Session)
+
+        # 2s Instagram Reel-sized MP4 (1080x1920) -> extracts frame at 1s, downscaled to 882x1568
+        mp4_reel = _make_mp4_bytes(size=(1080, 1920), duration=2.0)
+        session.get.return_value = _mock_http_response(
+            200, content=mp4_reel, headers={"Content-Type": "video/mp4"}
+        )
+        prep_reel = fetch_and_prepare_jev_image(
+            "https://instagram.cdn.example/video.mp4?token=abc", session=session
+        )
+        self.assertEqual(prep_reel.fmt, "jpg")
+        self.assertEqual(prep_reel.asset.format, "jpg")
+        with Image.open(io.BytesIO(base64.b64decode(prep_reel.asset.data_base64))) as out_img:
+            self.assertEqual(out_img.size, (882, 1568))
+
+        # 0.3s short MP4 on extensionless URL -> seek 1s fails, falls back to 0s, upscaled to 280x280
+        mp4_short = _make_mp4_bytes(size=(160, 160), duration=0.3)
+        session.get.return_value = _mock_http_response(200, content=mp4_short)
+        prep_short = fetch_and_prepare_jev_image(
+            "https://instagram.cdn.example/media/12345", session=session
+        )
+        self.assertEqual(prep_short.fmt, "jpg")
+        self.assertEqual(prep_short.asset.format, "jpg")
+        with Image.open(io.BytesIO(base64.b64decode(prep_short.asset.data_base64))) as out_img:
+            self.assertEqual(out_img.size, (280, 280))
 
     def test_upload_thumbnail_to_bob_passes_suffixed_key_and_retries(self) -> None:
         bob_instance = MagicMock()
