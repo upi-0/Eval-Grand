@@ -40,7 +40,7 @@ services:
         condition: service_started
     environment:
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
+      RABBITMQ_PORT: ${RABBITMQ_PORT}
       RABBITMQ_HEARTBEAT: 600
       PROXY_URL: http://proxy:8080
       HF_REPO: ${HF_REPO}
