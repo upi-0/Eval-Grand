@@ -6,26 +6,27 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from services.browser import __main__ as browser_main
+from services.browser import scroll as browser_scroll
 
 
 class TestParseScrollConfig(unittest.TestCase):
     def test_missing_defaults_to_three(self) -> None:
-        cfg = browser_main.parse_scroll_config(None)
+        cfg = browser_scroll.parse_scroll_config(None)
         self.assertEqual(cfg["times"], 3)
         self.assertTrue(cfg["stop_on_end"])
-        self.assertEqual(cfg["max_stale"], browser_main.DEFAULT_SCROLL_MAX_STALE)
+        self.assertEqual(cfg["max_stale"], browser_scroll.DEFAULT_SCROLL_MAX_STALE)
 
     def test_bool_values(self) -> None:
-        self.assertEqual(browser_main.parse_scroll_config(False)["times"], 0)
-        self.assertEqual(browser_main.parse_scroll_config(True)["times"], 3)
+        self.assertEqual(browser_scroll.parse_scroll_config(False)["times"], 0)
+        self.assertEqual(browser_scroll.parse_scroll_config(True)["times"], 3)
 
     def test_int_values_and_clamping(self) -> None:
-        self.assertEqual(browser_main.parse_scroll_config(0)["times"], 0)
-        self.assertEqual(browser_main.parse_scroll_config(5)["times"], 5)
-        self.assertEqual(browser_main.parse_scroll_config(-3)["times"], 0)
+        self.assertEqual(browser_scroll.parse_scroll_config(0)["times"], 0)
+        self.assertEqual(browser_scroll.parse_scroll_config(5)["times"], 5)
+        self.assertEqual(browser_scroll.parse_scroll_config(-3)["times"], 0)
 
     def test_dict_overrides_and_bounds(self) -> None:
-        cfg = browser_main.parse_scroll_config(
+        cfg = browser_scroll.parse_scroll_config(
             {
                 "times": 4,
                 "delay_min": 2.5,
@@ -46,20 +47,20 @@ class TestParseScrollConfig(unittest.TestCase):
 
     def test_unsupported_type_raises(self) -> None:
         with self.assertRaises(ValueError):
-            browser_main.parse_scroll_config("3")
+            browser_scroll.parse_scroll_config("3")
 
 
 class TestScrollDown(unittest.TestCase):
-    @patch("services.browser.__main__.time.sleep")
+    @patch("services.browser.scroll.time.sleep")
     def test_zero_times_does_nothing(self, mock_sleep: MagicMock) -> None:
         driver = MagicMock()
-        steps = browser_main.scroll_down(driver, times=0)
+        steps = browser_scroll.scroll_down(driver, times=0)
         self.assertEqual(steps, 0)
         driver.execute_cdp_cmd.assert_not_called()
         driver.execute_script.assert_not_called()
         mock_sleep.assert_not_called()
 
-    @patch("services.browser.__main__.time.sleep")
+    @patch("services.browser.scroll.time.sleep")
     def test_dispatches_cdp_mouse_wheel_events(self, mock_sleep: MagicMock) -> None:
         driver = MagicMock()
         driver.execute_script.side_effect = [
@@ -68,7 +69,7 @@ class TestScrollDown(unittest.TestCase):
             [3600, 1400],
         ]
 
-        steps = browser_main.scroll_down(
+        steps = browser_scroll.scroll_down(
             driver,
             times=2,
             delay_min=0.1,
@@ -94,7 +95,7 @@ class TestScrollDown(unittest.TestCase):
         self.assertLessEqual(total_delta, 1600)
         self.assertGreaterEqual(mock_sleep.call_count, 2)
 
-    @patch("services.browser.__main__.time.sleep")
+    @patch("services.browser.scroll.time.sleep")
     def test_stops_early_after_max_stale_unchanged_checks(self, _mock_sleep: MagicMock) -> None:
         driver = MagicMock()
         # Initial metrics + 3 steps: step 1 grows, step 2 unchanged (stale=1), step 3 unchanged (stale=2 -> stop)
@@ -105,7 +106,7 @@ class TestScrollDown(unittest.TestCase):
             [2500, 800],
         ]
 
-        steps = browser_main.scroll_down(
+        steps = browser_scroll.scroll_down(
             driver,
             times=10,
             stop_on_end=True,
@@ -114,18 +115,18 @@ class TestScrollDown(unittest.TestCase):
 
         self.assertEqual(steps, 3)
 
-    @patch("services.browser.__main__.time.sleep")
+    @patch("services.browser.scroll.time.sleep")
     def test_stop_on_end_false_skips_metrics_check(self, _mock_sleep: MagicMock) -> None:
         driver = MagicMock()
-        steps = browser_main.scroll_down(driver, times=3, stop_on_end=False)
+        steps = browser_scroll.scroll_down(driver, times=3, stop_on_end=False)
         self.assertEqual(steps, 3)
         driver.execute_script.assert_not_called()
 
 
 class TestCallbackScrollIntegration(unittest.TestCase):
-    @patch("services.browser.__main__.time.sleep")
+    @patch("services.browser.driver.time.sleep")
     @patch("services.browser.__main__.BlockObject")
-    @patch("services.browser.__main__.scroll_down")
+    @patch("services.browser.driver.scroll_down")
     def test_callback_defaults_to_scroll_3_before_stop_loading(
         self,
         mock_scroll_down: MagicMock,
@@ -161,12 +162,12 @@ class TestCallbackScrollIntegration(unittest.TestCase):
         mock_scroll_down.assert_called_once_with(
             driver,
             times=3,
-            delay_min=browser_main.DEFAULT_SCROLL_DELAY_MIN,
-            delay_max=browser_main.DEFAULT_SCROLL_DELAY_MAX,
-            delta_min=browser_main.DEFAULT_SCROLL_DELTA_MIN,
-            delta_max=browser_main.DEFAULT_SCROLL_DELTA_MAX,
+            delay_min=browser_scroll.DEFAULT_SCROLL_DELAY_MIN,
+            delay_max=browser_scroll.DEFAULT_SCROLL_DELAY_MAX,
+            delta_min=browser_scroll.DEFAULT_SCROLL_DELTA_MIN,
+            delta_max=browser_scroll.DEFAULT_SCROLL_DELTA_MAX,
             stop_on_end=True,
-            max_stale=browser_main.DEFAULT_SCROLL_MAX_STALE,
+            max_stale=browser_scroll.DEFAULT_SCROLL_MAX_STALE,
         )
         self.assertEqual(
             events,
@@ -177,9 +178,9 @@ class TestCallbackScrollIntegration(unittest.TestCase):
         self.assertEqual(published["html"], "eg-dump/html/instagram/abc.txt")
         ch.basic_ack.assert_called_once_with(delivery_tag=42)
 
-    @patch("services.browser.__main__.time.sleep")
+    @patch("services.browser.driver.time.sleep")
     @patch("services.browser.__main__.BlockObject")
-    @patch("services.browser.__main__.scroll_down")
+    @patch("services.browser.driver.scroll_down")
     def test_callback_scroll_zero_disables_scrolling(
         self,
         mock_scroll_down: MagicMock,
