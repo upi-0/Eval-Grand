@@ -365,7 +365,7 @@ def resolve_thumbnail_frame(
     # Case 1: Existing BlockObject key uploaded by 2A (reuse without re-uploading)
     if thumb_val and not _is_http_url(thumb_val):
         try:
-            bob = bob_factory(dir=f"eg-dump/thumbnails/{clean_source}")
+            bob = bob_factory()
             resolve_url = bob.get(thumb_val)
             auth_headers: dict[str, str] = {}
             hf_token = os.environ.get("HF_TOKEN", "").strip()

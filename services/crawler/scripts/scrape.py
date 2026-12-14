@@ -27,7 +27,7 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
     else:
         items = browser_output
 
-    bob = BlockObject(dir="eg-dump/html/" + browser_output["target"])
+    bob = BlockObject()
 
     ch.exchange_declare(
         exchange=AI_EXCHANGE,
@@ -51,8 +51,9 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
             continue
 
         for post in result:
-            ch.basic_publish(
-                exchange=AI_EXCHANGE,
-                routing_key=FIRST_VALIDATE_ROUTING_KEY,
-                body=json.dumps(asdict(post)),
-            )
+            print(post.url)
+            # ch.basic_publish(
+            #     exchange=AI_EXCHANGE,
+            #     routing_key=FIRST_VALIDATE_ROUTING_KEY,
+            #     body=json.dumps(asdict(post)),
+            # )

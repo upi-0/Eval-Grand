@@ -67,10 +67,10 @@ def _extract_ext_from_content_type(content_type: str | None) -> str:
 
 def _resolve_key(key: str, ext: str) -> str:
     normalized_ext = ext if ext.startswith(".") else f".{ext}" if ext else _DEFAULT_EXT
-    if not key:
+    clean_key = key.strip().lstrip("/")
+    if not clean_key:
         return f"{uuid.uuid4()}{normalized_ext}"
 
-    clean_key = key.lstrip("/")
     if PurePosixPath(clean_key).suffix:
         return clean_key
     return f"{clean_key}{normalized_ext}"
@@ -111,8 +111,8 @@ class BlockObject:
             hf_logging.set_verbosity(prev_verbosity)
 
     def _remote_path(self, key: str) -> str:
-        clean_key = key.lstrip("/")
-        if self.dir:
+        clean_key = key.strip().lstrip("/")
+        if self.dir and not clean_key.startswith(f"{self.dir}/"):
             return f"{self.dir}/{clean_key}"
         return clean_key
 
@@ -123,7 +123,7 @@ class BlockObject:
     ) -> str:
         """Upload raw string or bytes content as an object.
 
-        Returns the stored object key (including its file extension).
+        Returns the full stored object key (`<dir>/<uuid>.<ext>` or `<dir>/<key>`).
         """
         if isinstance(content, str):
             data = content.encode("utf-8")
@@ -141,7 +141,7 @@ class BlockObject:
                 add=[(data, remote_path)],
                 token=self._token,
             )
-        return object_key
+        return remote_path
 
     def put_file(
         self,
@@ -151,7 +151,7 @@ class BlockObject:
     ) -> str:
         """Upload an object from a local file path or an HTTP(S) URL.
 
-        Returns the stored object key (including its file extension).
+        Returns the full stored object key (`<dir>/<uuid>.<ext>` or `<dir>/<key>`).
         """
         if _is_url(path):
             return self._put_from_url(str(path), headers=headers, key=key)
@@ -171,7 +171,7 @@ class BlockObject:
                 add=[(local_path, remote_path)],
                 token=self._token,
             )
-        return object_key
+        return remote_path
 
     def _put_from_url(
         self,
@@ -213,30 +213,31 @@ class BlockObject:
                     add=[(tmp_path, remote_path)],
                     token=self._token,
                 )
-            return object_key
+            return remote_path
         finally:
             if tmp_path is not None and tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
 
     def get(self, key: str) -> str:
-        """Return the direct Hugging Face Bucket resolve URL for the object key."""
-        if not key or not key.strip():
+        """Return the direct Hugging Face Bucket resolve URL for the full object key."""
+        clean_key = (key or "").strip().lstrip("/")
+        if not clean_key:
             raise ValueError("Object key must be a non-empty string.")
 
-        encoded_path = quote(self._remote_path(key), safe="/")
+        encoded_path = quote(clean_key, safe="/")
         return f"https://huggingface.co/buckets/{self.repo}/resolve/{encoded_path}?download=true"
 
     def delete(self, key: str) -> bool:
-        """Delete an object by key from the bucket. Returns True on success, False on failure."""
-        if not key or not key.strip():
+        """Delete an object by full key from the bucket. Returns True on success, False on failure."""
+        clean_key = (key or "").strip().lstrip("/")
+        if not clean_key:
             return False
 
-        remote_path = self._remote_path(key)
         try:
             with self._maybe_quiet():
                 self._api.batch_bucket_files(
                     bucket_id=self.repo,
-                    delete=[remote_path],
+                    delete=[clean_key],
                     token=self._token,
                 )
             return True
