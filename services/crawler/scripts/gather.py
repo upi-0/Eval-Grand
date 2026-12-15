@@ -30,8 +30,6 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
             "route_key": "scrape"
         }
     }
-    print(browser_loadpage_payload)
-
     ch.exchange_declare(
         exchange="browser",
         durable=True,
