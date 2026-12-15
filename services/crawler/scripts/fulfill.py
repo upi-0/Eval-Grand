@@ -79,7 +79,7 @@ def _safe_ocr(
     try:
         return ocr_fn(image_bytes)
     except (OCRError, Exception) as exc:
-        logger.warning("[fulfill] OCR failed for %s: %s", url, exc)
+        logger.warning(" OCR failed for %s: %s", url, exc)
         return None
 
 
@@ -123,20 +123,20 @@ def process_fulfill(
         decoded = raw_body.decode("utf-8") if isinstance(raw_body, (bytes, bytearray)) else str(raw_body)
         payload = json.loads(decoded)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        logger.warning("[fulfill] Skipping malformed JSON payload: %s", exc)
+        logger.warning(" Skipping malformed JSON payload: %s", exc)
         return FulfillOutcome(ack=True, skipped_reason="malformed_json")
 
     if not isinstance(payload, dict):
-        logger.warning("[fulfill] Skipping non-object JSON payload: %s", type(payload).__name__)
+        logger.warning(" Skipping non-object JSON payload: %s", type(payload).__name__)
         return FulfillOutcome(ack=True, skipped_reason="malformed_json")
 
     url = str(payload.get("url") or "").strip()
     if not url:
-        logger.warning("[fulfill] Skipping payload with missing url")
+        logger.warning(" Skipping payload with missing url")
         return FulfillOutcome(ack=True, skipped_reason="missing_url")
 
     source = str(payload.get("source") or "unknown").strip() or "unknown"
-    logger.info("[fulfill] Processing post source=%s url=%s", source, url)
+    logger.info(" Processing post source=%s url=%s", source, url)
     metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None
     followed_tags = (
         list(payload["followed_tags"])
@@ -171,7 +171,7 @@ def process_fulfill(
         )
     except YtDlpError as exc:
         logger.warning(
-            "[fulfill] yt-dlp failed for %s; falling back to photo/thumbnail mode: %s",
+            " yt-dlp failed for %s; falling back to photo/thumbnail mode: %s",
             url,
             exc,
         )
@@ -202,7 +202,7 @@ def process_fulfill(
             retry_backoff=cfg.bob_retry_backoff,
         )
     except FrameUploadError as exc:
-        logger.error("[fulfill] Thumbnail BlockObject upload failed for %s: %s", url, exc)
+        logger.error(" Thumbnail BlockObject upload failed for %s: %s", url, exc)
         return FulfillOutcome(ack=False, requeue=True)
 
     if resolved_thumb is not None:
@@ -240,7 +240,7 @@ def process_fulfill(
                 )
             except FrameExtractionError as exc:
                 logger.warning(
-                    "[fulfill] Video frame extraction failed for %s; continuing with %d frame(s): %s",
+                    " Video frame extraction failed for %s; continuing with %d frame(s): %s",
                     url,
                     len(frames),
                     exc,
@@ -260,7 +260,7 @@ def process_fulfill(
                         retry_backoff=cfg.bob_retry_backoff,
                     )
                 except FrameUploadError as exc:
-                    logger.error("[fulfill] Frame BlockObject upload failed for %s: %s", url, exc)
+                    logger.error(" Frame BlockObject upload failed for %s: %s", url, exc)
                     return FulfillOutcome(ack=False, requeue=True)
 
                 frame_ocr = _safe_ocr(ocr_fn, frame_bytes, url=url)
@@ -294,7 +294,7 @@ def process_fulfill(
     post.looked_up = True
 
     logger.info(
-        "[fulfill] Completed post source=%s url=%s media_type=%s frames=%d comments=%d",
+        " Completed post source=%s url=%s media_type=%s frames=%d comments=%d",
         source,
         url,
         media_type,
@@ -332,7 +332,7 @@ def callback(
             body=json.dumps(outcome.forwarded_payload),
         )
         logger.info(
-            "[fulfill] Forwarded url=%s -> %s.%s",
+            " Forwarded url=%s -> %s.%s",
             outcome.forwarded_payload.get("url"),
             cfg.ai_exchange,
             cfg.second_validate_routing_key,
