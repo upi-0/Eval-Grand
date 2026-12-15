@@ -1,5 +1,6 @@
 import html as html_lib
 import json
+import logging
 import os
 import re
 import sys
@@ -14,6 +15,8 @@ from instagrapi.extractors import extract_media_v1
 from instagrapi.types import Media
 from ._base import ScrapeData, Scraper
 from ..output import *
+
+logger = logging.getLogger(__name__)
 
 SESSION_FILE = Path("session.json")
 SESSIONID_FILE = Path(".sessionid")
@@ -62,7 +65,7 @@ def get_client(
     cl.delay_range = [1, 3]
 
     if not force_refresh and SESSION_FILE.exists():
-        print(f"Loading existing session from {SESSION_FILE}...")
+        logger.info("[instagram] Loading existing session from %s", SESSION_FILE)
         try:
             cl.load_settings(SESSION_FILE)
             # Re-apply proxy/transport/TLS settings because load_settings() restores
@@ -72,7 +75,7 @@ def get_client(
                 _CACHED_CLIENT = cl
                 return cl
         except Exception as exc:
-            print(f"Warning: failed to load {SESSION_FILE}: {exc}")
+            logger.warning("[instagram] Failed to load %s: %s", SESSION_FILE, exc)
 
     sessionid = os.environ.get("IG_SESSIONID")
     if not sessionid and SESSIONID_FILE.exists():
@@ -83,14 +86,14 @@ def get_client(
     verification_code = os.environ.get("IG_2FA_CODE", "")
 
     if sessionid:
-        print("Logging in via sessionid...")
+        logger.info("[instagram] Logging in via sessionid")
         cl.login_by_sessionid(unquote(sessionid))
         cl.dump_settings(SESSION_FILE)
         _CACHED_CLIENT = cl
         return cl
 
     if username and password:
-        print(f"Logging in as {username}...")
+        logger.info("[instagram] Logging in as %s", username)
         cl.login(username, password, verification_code=verification_code)
         cl.dump_settings(SESSION_FILE)
         _CACHED_CLIENT = cl
@@ -128,7 +131,7 @@ def fetch_hashtag_medias(cl: Client, tag: str, amount: int = 5) -> list[Media]:
         try:
             extracted.append(extract_media_v1(item))
         except Exception as exc:
-            print(f"Warning: skipping malformed media node: {exc}")
+            logger.warning("[instagram] Skipping malformed media node: %s", exc)
 
     # Sort descending by taken_at so the most recent posts appear first
     extracted.sort(key=lambda m: m.taken_at or 0, reverse=True)
@@ -490,7 +493,7 @@ class InstagramScraper(Scraper):
             try:
                 extracted.append(extract_media_v1(item))
             except Exception as exc:
-                print(f"Warning: skipping malformed media node: {exc}")
+                logger.warning("[instagram] Skipping malformed media node: %s", exc)
 
         extracted.sort(key=lambda m: m.taken_at or 0, reverse=True)
         return extracted[:amount]        

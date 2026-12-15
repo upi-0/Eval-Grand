@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import signal
 import time
@@ -14,6 +15,12 @@ from selenium import webdriver
 from ..bob import BlockObject
 from .driver import create_driver, load_page
 from .scroll import parse_scroll_config
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 # Configuration (defaults preserve local development behavior)
 RABBITMQ_HOST = os.environ.get("RABBITMQ_HOST", "localhost")
@@ -37,9 +44,12 @@ def connect_rabbitmq() -> pika.BlockingConnection:
             return pika.BlockingConnection(parameters=params)
         except AMQPConnectionError as exc:
             last_err = exc
-            print(
-                f"RabbitMQ connection failed ({attempt}/{RABBITMQ_CONNECT_RETRIES}): {exc}. "
-                f"Retrying in {RABBITMQ_RETRY_DELAY}s..."
+            logger.warning(
+                "RabbitMQ connection attempt %d/%d failed (%s); retrying in %.1fs...",
+                attempt,
+                RABBITMQ_CONNECT_RETRIES,
+                exc,
+                RABBITMQ_RETRY_DELAY,
             )
             time.sleep(RABBITMQ_RETRY_DELAY)
     raise RuntimeError(f"Could not connect to RabbitMQ at {RABBITMQ_HOST}:{RABBITMQ_PORT}") from last_err
@@ -67,8 +77,17 @@ def callback(
     continue_route_key = payload["continue_to"]["route_key"]
     scroll_cfg = parse_scroll_config(payload.get("scroll"))
 
+    logger.info(
+        "[browser] Processing %d URL(s) for target=%s -> %s.%s",
+        len(urls),
+        target,
+        continue_exchange,
+        continue_route_key,
+    )
+
     for url in urls:
-        print("IN", url)
+        logger.info("[browser] Loading url=%s", url)
+        started = time.monotonic()
         try:
             page_source, cookies_out = load_page(
                 active_driver,
@@ -87,15 +106,23 @@ def callback(
                 routing_key=continue_route_key,
                 body=json.dumps(output_payload),
             )
-            print("OUT", url)
-        except Exception as e:
-            print(f"ERR {url}: {e}")
+            elapsed = time.monotonic() - started
+            logger.info(
+                "[browser] Published url=%s html_chars=%d cookies=%d elapsed=%.2fs",
+                url,
+                len(page_source),
+                len(cookies_out),
+                elapsed,
+            )
+        except Exception:
+            logger.exception("[browser] Failed to load/publish url=%s", url)
 
     ch.basic_ack(delivery_tag=method.delivery_tag)
 
 
 def main() -> None:
     global driver
+    logger.info("Initializing browser WebDriver...")
     driver = create_driver()
     connection = connect_rabbitmq()
     channel = connection.channel()
@@ -119,19 +146,22 @@ def main() -> None:
         queue="browser.load_page",
         on_message_callback=callback,
     )
+    logger.info("Registered browser queue=%s routing_key=%s", "browser.load_page", "load_page")
 
     def _handle_shutdown(signum, _frame):
-        print(f"Received signal {signum}, stopping consumer...")
+        logger.info("Received signal %s, stopping consumer...", signum)
         if connection.is_open:
             connection.add_callback_threadsafe(channel.stop_consuming)
 
     signal.signal(signal.SIGTERM, _handle_shutdown)
     signal.signal(signal.SIGINT, _handle_shutdown)
     try:
+        logger.info("Starting services.browser RabbitMQ consumer on exchange=%s", "browser")
         channel.start_consuming()
-    except Exception as e:
-        print(e)
+    except Exception:
+        logger.exception("Browser consumer stopped due to unhandled error")
     finally:
+        logger.info("Shutting down browser service...")
         if connection.is_open:
             connection.close()
         driver.quit()

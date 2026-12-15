@@ -1,9 +1,12 @@
+import logging
 from typing import (
     Any,
     Iterable
 )
 from ..output import *
 from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ScrapeData:
@@ -16,15 +19,15 @@ class Scraper:
     host: str
 
     def _login_cookie(self) -> list[dict[str, Any]]:
-        print("Warning: Not Implemented. Getting login cookie")
+        logger.warning("[scraper] Not implemented: getting login cookie")
         return []
 
     def seeds_from_tag(self, tag: str, amount: int) -> Iterable[PostInformation]:
-        print("Warning: Not Implemented. Seeding from tag")
+        logger.warning("[scraper] Not implemented: seeding from tag")
         return []
 
     def seeds_from_user(self, user: str, amount: int) -> Iterable[PostInformation]:
-        print("Warning: Not Implemented. Seeding from user")
+        logger.warning("[scraper] Not implemented: seeding from user")
         return []
 
     def _tag_url(self, tag: list[str]) -> Iterable[str]:
@@ -39,7 +42,7 @@ class Scraper:
         return result    
 
     def _scrape(self, data: ScrapeData) -> Iterable[PostInformation]:
-        print("Warning: Not Implemented. Scraping page")
+        logger.warning("[scraper] Not implemented: scraping page")
         return []
 
     @property
