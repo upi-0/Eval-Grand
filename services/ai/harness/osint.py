@@ -60,25 +60,48 @@ def _resolve_bob_candidates(
     primary_subdir: str,
     bob_factory: Callable[..., BlockObject] = BlockObject,
 ) -> list[tuple[str, dict[str, str]]]:
-    """Resolve a BlockObject key into candidate (url, headers) pairs."""
-    clean_source = (source or "unknown").strip().strip("/") or "unknown"
-    subdirs = [primary_subdir]
-    alt_subdir = "frames" if primary_subdir == "thumbnails" else "thumbnails"
-    if alt_subdir not in subdirs:
-        subdirs.append(alt_subdir)
+    """Resolve a BlockObject key into candidate (url, headers) pairs.
+
+    ``BlockObject.put()`` returns the full bucket key (e.g.
+    ``eg-dump/thumbnails/instagram/<uuid>.jpg``) and ``BlockObject.get(key)``
+    resolves that full key directly without prepending ``self.dir``.
+    For backwards compatibility with legacy bare filenames (no ``/``), we also
+    build ``eg-dump/<subdir>/<source>/<key>`` fallbacks.
+    """
+    clean_ref = (ref or "").strip().lstrip("/")
+    if not clean_ref:
+        return []
 
     headers: dict[str, str] = {"User-Agent": "Mozilla/5.0 (compatible; EvalGrand-OSINT/1.0)"}
     hf_token = os.environ.get("HF_TOKEN", "").strip()
     if hf_token:
         headers["Authorization"] = f"Bearer {hf_token}"
 
+    try:
+        bob = bob_factory()
+    except Exception as exc:
+        logger.debug("[osint] Could not initialize BlockObject for %s: %s", clean_ref, exc)
+        return []
+
+    candidate_keys: list[str] = []
+    if "/" in clean_ref:
+        candidate_keys.append(clean_ref)
+    else:
+        clean_source = (source or "unknown").strip().strip("/") or "unknown"
+        subdirs = [primary_subdir]
+        alt_subdir = "frames" if primary_subdir == "thumbnails" else "thumbnails"
+        if alt_subdir not in subdirs:
+            subdirs.append(alt_subdir)
+        for subdir in subdirs:
+            candidate_keys.append(f"eg-dump/{subdir}/{clean_source}/{clean_ref}")
+        candidate_keys.append(clean_ref)
+
     candidates: list[tuple[str, dict[str, str]]] = []
-    for subdir in subdirs:
+    for key in candidate_keys:
         try:
-            bob = bob_factory(dir=f"eg-dump/{subdir}/{clean_source}")
-            candidates.append((bob.get(ref), dict(headers)))
+            candidates.append((bob.get(key), dict(headers)))
         except Exception as exc:
-            logger.debug("[osint] Could not build BlockObject URL for %s (%s): %s", ref, subdir, exc)
+            logger.debug("[osint] Could not build BlockObject URL for %s: %s", key, exc)
     return candidates
 
 
@@ -99,7 +122,11 @@ def download_image(
         return None
 
     media_cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_key = hashlib.sha256(f"{source}:{subdir}:{cleaned_ref}".encode("utf-8")).hexdigest()[:16]
+    if _is_http_url(cleaned_ref) or "/" in cleaned_ref.lstrip("/"):
+        cache_input = cleaned_ref.lstrip("/")
+    else:
+        cache_input = f"{source}:{subdir}:{cleaned_ref}"
+    cache_key = hashlib.sha256(cache_input.encode("utf-8")).hexdigest()[:16]
     if not no_cache:
         for existing in media_cache_dir.glob(f"{cache_key}.*"):
             if existing.is_file() and existing.stat().st_size > 0:

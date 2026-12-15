@@ -193,34 +193,54 @@ class TestOsintHarnessAndMedia(unittest.TestCase):
         session.get.return_value = resp
 
         fake_bob = MagicMock()
-        fake_bob.get.side_effect = lambda key: f"https://huggingface.co/buckets/test/resolve/{key}"
+        fake_bob.get.side_effect = lambda key: f"https://huggingface.co/buckets/test/resolve/{key}?download=true"
+        bob_factory = MagicMock(return_value=fake_bob)
 
+        full_key = "eg-dump/frames/instagram:tags/frame-002.jpg"
         with tempfile.TemporaryDirectory() as tmp:
             media_dir = Path(tmp) / "media"
             path1 = download_image(
-                "frame-002.jpg",
+                full_key,
                 media_dir,
                 source="instagram:tags",
                 subdir="frames",
                 session=session,
-                bob_factory=lambda **kw: fake_bob,
+                bob_factory=bob_factory,
             )
             self.assertIsNotNone(path1)
             self.assertTrue(path1.exists())
             self.assertEqual(path1.suffix, ".jpg")
             self.assertEqual(session.get.call_count, 1)
+            bob_factory.assert_called_once_with()
+            fake_bob.get.assert_called_once_with(full_key)
 
             # Second call reuses cache without hitting HTTP again
             path2 = download_image(
-                "frame-002.jpg",
+                full_key,
                 media_dir,
                 source="instagram:tags",
                 subdir="frames",
                 session=session,
-                bob_factory=lambda **kw: fake_bob,
+                bob_factory=bob_factory,
             )
             self.assertEqual(path1, path2)
             self.assertEqual(session.get.call_count, 1)
+
+            # Legacy bare key without prefix still resolves via eg-dump/<subdir>/<source>/<key>
+            fake_bob.get.reset_mock()
+            path3 = download_image(
+                "legacy-thumb.jpg",
+                media_dir,
+                source="instagram:tags",
+                subdir="thumbnails",
+                session=session,
+                bob_factory=bob_factory,
+            )
+            self.assertIsNotNone(path3)
+            self.assertEqual(
+                fake_bob.get.call_args_list[0].args[0],
+                "eg-dump/thumbnails/instagram:tags/legacy-thumb.jpg",
+            )
 
     def test_preprocess_post_prunes_comments_and_includes_frame_ocr(self) -> None:
         post = PostPayload.model_validate(_sample_post_dict())
