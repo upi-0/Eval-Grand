@@ -71,3 +71,5 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
                 routing_key=FIRST_VALIDATE_ROUTING_KEY,
                 body=json.dumps(asdict(post)),
             )
+
+    ch.basic_ack(delivery_tag=method.delivery_tag)

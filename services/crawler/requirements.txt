@@ -1,0 +1,8 @@
+huggingface-hub==2.6.0
+instagrapi==3.2.25
+pika==1.5.1
+pillow==13.0.0
+python-dotenv==1.2.4
+rapidocr-onnxruntime==1.4.4
+requests==2.34.2
+yt-dlp==2026.12.06
