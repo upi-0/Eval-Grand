@@ -1,3 +1,30 @@
+x-crawler-base: &crawler-base
+  image: eval-grand-crawler:latest
+  build:
+    context: .
+    dockerfile: services/crawler/Dockerfile
+  init: true
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+    proxy:
+      condition: service_started
+  environment:
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+    RABBITMQ_HEARTBEAT: ${RABBITMQ_HEARTBEAT:-600}
+    RABBITMQ_CONNECT_RETRIES: ${RABBITMQ_CONNECT_RETRIES:-15}
+    RABBITMQ_RETRY_DELAY: ${RABBITMQ_RETRY_DELAY:-2.0}
+    HF_REPO: ${HF_REPO}
+    HF_TOKEN: ${HF_TOKEN}
+    IG_PROXY: http://proxy:8080
+    IG_SESSIONID: ${IG_SESSIONID:-}
+    IG_USERNAME: ${IG_USERNAME:-}
+    IG_PASSWORD: ${IG_PASSWORD:-}
+    IG_2FA_CODE: ${IG_2FA_CODE:-}
+    YT_DLP_PROXY: ${YT_DLP_PROXY:-}
+  restart: unless-stopped
+
 services:
   proxy:
     build: ./services/proxy
@@ -46,6 +73,24 @@ services:
       HF_REPO: ${HF_REPO}
       HF_TOKEN: ${HF_TOKEN}
     restart: unless-stopped
+
+  crawler-gather:
+    <<: *crawler-base
+    command: ["--routes", "gather"]
+    deploy:
+      replicas: 1
+
+  crawler-scrape:
+    <<: *crawler-base
+    command: ["--routes", "scrape"]
+    deploy:
+      replicas: 1      
+
+  crawler-fulfill:
+    <<: *crawler-base
+    command: ["--routes", "fulfill"]
+    deploy:
+      replicas: 2
 
 volumes:
   rabbitmq_data:

@@ -136,6 +136,7 @@ def process_fulfill(
         return FulfillOutcome(ack=True, skipped_reason="missing_url")
 
     source = str(payload.get("source") or "unknown").strip() or "unknown"
+    logger.info("[fulfill] Processing post source=%s url=%s", source, url)
     metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None
     followed_tags = (
         list(payload["followed_tags"])
@@ -292,6 +293,15 @@ def process_fulfill(
     )
     post.looked_up = True
 
+    logger.info(
+        "[fulfill] Completed post source=%s url=%s media_type=%s frames=%d comments=%d",
+        source,
+        url,
+        media_type,
+        len(frames),
+        len(comments),
+    )
+
     return FulfillOutcome(
         ack=True,
         forwarded_payload=asdict(post),
@@ -320,6 +330,12 @@ def callback(
             exchange=cfg.ai_exchange,
             routing_key=cfg.second_validate_routing_key,
             body=json.dumps(outcome.forwarded_payload),
+        )
+        logger.info(
+            "[fulfill] Forwarded url=%s -> %s.%s",
+            outcome.forwarded_payload.get("url"),
+            cfg.ai_exchange,
+            cfg.second_validate_routing_key,
         )
 
     if outcome.ack:

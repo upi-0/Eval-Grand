@@ -1,6 +1,9 @@
+import logging
 import random
 import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # Default scroll configuration
 DEFAULT_SCROLL_TIMES = 3
@@ -102,6 +105,13 @@ def scroll_down(
     stale_count = 0
     steps_done = 0
 
+    logger.debug(
+        "[scroll] Starting scroll_down times=%d stop_on_end=%s max_stale=%d",
+        times,
+        stop_on_end,
+        max_stale,
+    )
+
     for _ in range(times):
         total_delta = random.randint(delta_min, delta_max)
         ticks = random.randint(3, 6)
@@ -143,9 +153,16 @@ def scroll_down(
             if curr_metrics == prev_metrics:
                 stale_count += 1
                 if stale_count >= max_stale:
+                    logger.debug(
+                        "[scroll] Stopping early after %d/%d step(s) (stale_count=%d)",
+                        steps_done,
+                        times,
+                        stale_count,
+                    )
                     break
             else:
                 stale_count = 0
                 prev_metrics = curr_metrics
 
+    logger.debug("[scroll] Completed %d/%d scroll step(s)", steps_done, times)
     return steps_done
