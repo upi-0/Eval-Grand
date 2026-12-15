@@ -137,7 +137,9 @@ class TestBlockObjectKeys(unittest.TestCase):
         self.assertFalse(bob.delete(""))
         self.assertFalse(bob.delete(" / "))
 
-        self.mock_api.batch_bucket_files.side_effect = BucketNotFoundError("missing")
+        self.mock_api.batch_bucket_files.side_effect = BucketNotFoundError(
+            "missing", response=MagicMock()
+        )
         self.assertFalse(bob.delete("eg-dump/thumbnails/instagram/missing.jpg"))
 
 

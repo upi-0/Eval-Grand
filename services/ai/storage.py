@@ -177,16 +177,50 @@ class ValidationRepository:
         scores_or_result: dict[str, Any],
         payload: Optional[dict[str, Any]] = None,
         reason: Optional[str] = None,
-    ) -> Optional[StoredPostRecord]:
+        source: str = "unknown",
+        thumbnail_bob: Optional[str] = None,
+    ) -> StoredPostRecord:
         existing = self.get_by_url(url)
-        if existing is None:
-            return None
-
         now = _utc_now_iso()
+
+        if existing is None:
+            merged_scores: dict[str, Any] = {"second_validate": scores_or_result}
+            next_payload = payload if payload is not None else {}
+            next_reason = reason if reason is not None else ""
+            conn = self._connect()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO validated_posts (
+                        url, source, status, stage, thumbnail_bob,
+                        reason, scores_json, payload_json, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, 'second_validate', ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        url,
+                        source,
+                        status,
+                        thumbnail_bob,
+                        next_reason,
+                        json.dumps(merged_scores),
+                        json.dumps(next_payload),
+                        now,
+                        now,
+                    ),
+                )
+                conn.commit()
+            finally:
+                self._close_if_ephemeral(conn)
+            record = self.get_by_url(url)
+            assert record is not None
+            return record
+
         merged_scores = dict(existing.scores)
         merged_scores["second_validate"] = scores_or_result
         next_payload = payload if payload is not None else existing.payload
         next_reason = reason if reason is not None else existing.reason
+        next_thumb = thumbnail_bob if thumbnail_bob is not None else existing.thumbnail_bob
 
         conn = self._connect()
         try:
@@ -195,6 +229,7 @@ class ValidationRepository:
                 UPDATE validated_posts
                 SET status = ?,
                     stage = 'second_validate',
+                    thumbnail_bob = ?,
                     reason = ?,
                     scores_json = ?,
                     payload_json = ?,
@@ -203,6 +238,7 @@ class ValidationRepository:
                 """,
                 (
                     status,
+                    next_thumb,
                     next_reason,
                     json.dumps(merged_scores),
                     json.dumps(next_payload),
@@ -214,7 +250,9 @@ class ValidationRepository:
         finally:
             self._close_if_ephemeral(conn)
 
-        return self.get_by_url(url)
+        record = self.get_by_url(url)
+        assert record is not None
+        return record
 
     def list_by_status(self, status: str, limit: int = 100) -> list[StoredPostRecord]:
         conn = self._connect()

@@ -60,6 +60,7 @@ def main() -> None:
         },
     ]
 
+    channel.basic_qos(prefetch_count=1)
     channel.exchange_declare(
         exchange=exchange,
         exchange_type="direct",

@@ -143,6 +143,8 @@ def process_fulfill(
         else None
     )
 
+    validations = payload.get("validations") if isinstance(payload.get("validations"), dict) else None
+
     post = PostInformation(
         source=source,
         url=url,
@@ -153,6 +155,7 @@ def process_fulfill(
         metadata=metadata,
         followed_tags=followed_tags,
         looked_up=bool(payload.get("looked_up", False)),
+        validations=validations,
     )
 
     yt_info: Optional[YtDlpResult] = None
@@ -313,11 +316,11 @@ def callback(
             exchange_type="direct",
             durable=True,
         )
-        # ch.basic_publish(
-            # exchange=cfg.ai_exchange,
-            # routing_key=cfg.second_validate_routing_key,
-            # body=json.dumps(outcome.forwarded_payload),
-        # )
+        ch.basic_publish(
+            exchange=cfg.ai_exchange,
+            routing_key=cfg.second_validate_routing_key,
+            body=json.dumps(outcome.forwarded_payload),
+        )
 
     if outcome.ack:
         ch.basic_ack(method.delivery_tag)
