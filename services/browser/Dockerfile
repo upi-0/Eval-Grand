@@ -30,7 +30,10 @@ RUN python -c "from selenium.webdriver.common.selenium_manager import SeleniumMa
 
 COPY services/__init__.py /app/services/__init__.py
 COPY services/bob.py /app/services/bob.py
+COPY services/browser/__init__.py /app/services/browser/__init__.py
 COPY services/browser/__main__.py /app/services/browser/__main__.py
+COPY services/browser/driver.py /app/services/browser/driver.py
+COPY services/browser/scroll.py /app/services/browser/scroll.py
 COPY services/browser/stealth.js /app/services/browser/stealth.js
 
 CMD ["python", "-u", "-m", "services.browser"]

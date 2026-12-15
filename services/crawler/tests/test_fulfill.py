@@ -205,7 +205,10 @@ class TestFramesModule(unittest.TestCase):
 
     def test_upload_image_to_bob_retry_and_exhaustion(self) -> None:
         bob_instance = MagicMock()
-        bob_instance.put.side_effect = [RuntimeError("transient"), "frame-123.jpg"]
+        bob_instance.put.side_effect = [
+            RuntimeError("transient"),
+            "eg-dump/frames/instagram:tags/frame-123.jpg",
+        ]
         bob_factory = MagicMock(return_value=bob_instance)
 
         key = upload_image_to_bob(
@@ -218,7 +221,7 @@ class TestFramesModule(unittest.TestCase):
             bob_factory=bob_factory,
             sleep_fn=lambda _: None,
         )
-        self.assertEqual(key, "frame-123.jpg")
+        self.assertEqual(key, "eg-dump/frames/instagram:tags/frame-123.jpg")
         bob_factory.assert_called_with(dir="eg-dump/frames/instagram:tags")
         called_key = bob_instance.put.call_args.kwargs["key"]
         self.assertTrue(called_key.endswith(".jpg"))
@@ -246,17 +249,19 @@ class TestFramesModule(unittest.TestCase):
         bob_factory = MagicMock(return_value=bob_instance)
 
         reused = resolve_thumbnail_frame(
-            thumbnail_bob="thumb-1.jpg",
+            thumbnail_bob="eg-dump/thumbnails/instagram/thumb-1.jpg",
             source="instagram",
             bob_factory=bob_factory,
             session=session,
         )
         self.assertIsNotNone(reused)
-        self.assertEqual(reused.bob_key, "thumb-1.jpg")
+        self.assertEqual(reused.bob_key, "eg-dump/thumbnails/instagram/thumb-1.jpg")
         self.assertFalse(reused.uploaded)
+        bob_factory.assert_called_once_with()
+        bob_instance.get.assert_called_once_with("eg-dump/thumbnails/instagram/thumb-1.jpg")
         bob_instance.put.assert_not_called()
 
-        bob_instance.put.return_value = "uploaded-thumb.jpg"
+        bob_instance.put.return_value = "eg-dump/thumbnails/instagram/uploaded-thumb.jpg"
         uploaded = resolve_thumbnail_frame(
             thumbnail_bob=None,
             source="instagram",
@@ -266,7 +271,7 @@ class TestFramesModule(unittest.TestCase):
             sleep_fn=lambda _: None,
         )
         self.assertIsNotNone(uploaded)
-        self.assertEqual(uploaded.bob_key, "uploaded-thumb.jpg")
+        self.assertEqual(uploaded.bob_key, "eg-dump/thumbnails/instagram/uploaded-thumb.jpg")
         self.assertTrue(uploaded.uploaded)
         bob_factory.assert_called_with(dir="eg-dump/thumbnails/instagram")
 
