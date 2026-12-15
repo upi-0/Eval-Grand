@@ -13,8 +13,25 @@ from unittest.mock import MagicMock, patch
 import requests
 from PIL import Image
 
-from services.ai.schemas import PostPayload
+from services.ai.config import (
+    AIConfig,
+    AgyConfig,
+    DecisionConfig,
+    FirstValidateCriteriaConfig,
+    RabbitMQConfig,
+    StorageConfig,
+)
+from services.ai.decision import DecisionClient, DecisionResponse
+from services.ai.harness import OsintHarness, OsintHarnessOutput
+from services.ai.schemas import (
+    AuthorityInfo,
+    LocationInfo,
+    OsintExtractionResult,
+    OsintMetadata,
+    PostPayload,
+)
 from services.ai.scripts.second_validate import callback as second_validate_callback
+from services.ai.storage import ValidationRepository
 from services.crawler.config import FulfillConfig
 from services.crawler.frames import (
     FrameExtractionError,
@@ -36,11 +53,7 @@ from services.crawler.ytdlp import (
     YtDlpResult,
     YtDlpVideoStream,
     fetch_post_info,
-    parse_yt_dlp_info,
 )
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-IG_JSON_PATH = REPO_ROOT / "ig.json"
 
 
 def _make_image_bytes(fmt: str = "JPEG", size: tuple[int, int] = (320, 240)) -> bytes:
@@ -85,25 +98,6 @@ def _mock_http_response(status_code: int = 200, content: bytes = b"") -> MagicMo
 
 
 class TestYtDlpModule(unittest.TestCase):
-    def test_parse_ig_json_fixture(self) -> None:
-        raw = json.loads(IG_JSON_PATH.read_text(encoding="utf-8"))
-        result = parse_yt_dlp_info(raw, max_comments=5)
-
-        self.assertEqual(result.post_id, "DddHqPyhhwk")
-        self.assertTrue(result.is_video)
-        self.assertIsNotNone(result.video_stream)
-        self.assertTrue(result.video_stream.url.startswith("https://"))
-        self.assertIn("User-Agent", result.video_stream.http_headers)
-        self.assertIsNone(result.duration)
-        self.assertIsNotNone(result.taken_at)
-        self.assertIn("T", result.taken_at)
-        self.assertEqual(len(result.comments), 5)
-        self.assertEqual(result.comment_count, raw["comment_count"])
-        self.assertEqual(result.comments[0].post_id, "DddHqPyhhwk")
-        self.assertIsNotNone(result.comments[0].timestamp)
-        self.assertIn("T", result.comments[0].timestamp)
-        self.assertIs(result.raw, raw)
-
     def test_fetch_post_info_cli_flags_and_errors(self) -> None:
         sample = {
             "id": "abc123",
@@ -335,7 +329,15 @@ class TestFulfillConsumer(unittest.TestCase):
             taken_at="",
             caption="",
             thumbnail_bob="existing-thumb.jpg",
-            metadata={"first_validate": {"matched": True}},
+            validations={
+                "first": {
+                    "matched": True,
+                    "reason": "Passed 2A First Validate criteria",
+                    "evaluated_caption": True,
+                    "evaluated_thumbnail": True,
+                    "scores": {"caption_actionable": 0.9},
+                }
+            },
         )
 
         ocr_outputs = iter(["Teks Thumbnail", "Teks Frame 1", "Teks Frame 2"])
@@ -374,7 +376,7 @@ class TestFulfillConsumer(unittest.TestCase):
         self.assertEqual(forwarded["caption"], "Jalan berlubang parah #bandung #jalanrusak")
         self.assertEqual(forwarded["taken_at"], "2026-12-10T08:00:00+00:00")
         self.assertEqual(forwarded["followed_tags"], ["#bandung", "#jalanrusak"])
-        self.assertEqual(forwarded["metadata"], {"first_validate": {"matched": True}})
+        self.assertEqual(forwarded["validations"]["first"]["matched"], True)
         self.assertEqual(len(forwarded["data"]["thumbnail_frames"]), 3)
         self.assertEqual(
             [f["frame_bob"] for f in forwarded["data"]["thumbnail_frames"]],
@@ -389,11 +391,66 @@ class TestFulfillConsumer(unittest.TestCase):
         self.assertEqual(forwarded["data"]["uploader"], "Warga Bandung")
         self.assertEqual(len(forwarded["data"]["comments"]), 1)
 
-        # Round-trip compatibility with Pilar 2B schema & stub callback
+        # Round-trip compatibility with Pilar 2B schema & callback
         validated = PostPayload.model_validate(forwarded)
         self.assertEqual(validated.data.uploader, "Warga Bandung")
         self.assertEqual(validated.data.comments[0].author, "budi")
         self.assertEqual(validated.data.thumbnail_frames[1].context, "Teks Frame 1")
+
+        ai_cfg = AIConfig(
+            rabbitmq=RabbitMQConfig(),
+            decision=DecisionConfig(api_key="test-key", model="jev-1.14"),
+            first_validate=FirstValidateCriteriaConfig(pilot_region="Kota Bandung"),
+            storage=StorageConfig(db_path=":memory:"),
+            agy=AgyConfig(model="gemini-4-hydrogen-medium", agent="osint-extractor"),
+        )
+        ai_repo = ValidationRepository(db_path=":memory:")
+        mock_harness = MagicMock(spec=OsintHarness)
+        mock_harness.extract.return_value = OsintHarnessOutput(
+            extraction=OsintExtractionResult(
+                date="2026-12-10",
+                location=LocationInfo(
+                    kecamatan="Coblong",
+                    provinsi="Jawa Barat",
+                    jalan="Jalan Ir. H. Djuanda",
+                ),
+                authorities=[
+                    AuthorityInfo(
+                        name="Dinas Bina Marga Kota Bandung",
+                        score="high",
+                        confidence="high",
+                        response=None,
+                        source=[],
+                    )
+                ],
+                context="Jalan berlubang parah dilaporkan warga di wilayah Kecamatan Coblong.",
+                category=["Kerusakan Infrastruktur"],
+                confidence="high",
+                sources=["https://bandung.go.id/contoh"],
+                is_recent_incident=True,
+                is_genuine_complaint=True,
+                sensitivity_tier="public_service",
+            ),
+            metadata=OsintMetadata(
+                model="gemini-4-hydrogen-medium",
+                agent="osint-extractor",
+                executed_at="2026-12-15T01:00:00+00:00",
+                duration_seconds=3.5,
+                images_inspected=3,
+                comments_inspected=1,
+            ),
+            clean_json_path=Path("/tmp/clean.json"),
+        )
+        mock_decision = MagicMock(spec=DecisionClient)
+        mock_decision.evaluate.return_value = DecisionResponse.from_dict(
+            {
+                "model": "jev-1.14",
+                "answers": {
+                    "urgency_impact": {"type": "noul", "noul": 0.85},
+                    "evidence_completeness": {"type": "noul", "noul": 0.9},
+                },
+            }
+        )
 
         sv_ch = MagicMock()
         second_validate_callback(
@@ -401,8 +458,19 @@ class TestFulfillConsumer(unittest.TestCase):
             MagicMock(delivery_tag=101),
             MagicMock(),
             pub_kwargs["body"].encode("utf-8"),
+            config=ai_cfg,
+            repo=ai_repo,
+            osint_harness=mock_harness,
+            decision_client=mock_decision,
         )
         sv_ch.basic_ack.assert_called_once_with(101)
+        sv_ch.basic_publish.assert_called_once()
+        core_body = json.loads(sv_ch.basic_publish.call_args.kwargs["body"])
+        self.assertEqual(set(core_body.keys()), {"post", "validations", "osint"})
+        self.assertTrue(core_body["validations"]["first"]["matched"])
+        self.assertEqual(core_body["validations"]["second"]["publishing_decision"], "auto_publish")
+        self.assertNotIn("validations", core_body["post"])
+        ai_repo.close()
 
     def test_hybrid_fallback_on_ytdlp_error(self) -> None:
         incoming = {

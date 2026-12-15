@@ -4,32 +4,46 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+ConfidenceLevel = Literal["low", "medium", "high"]
+
+IncidentCategory = Literal[
+    "Bencana Alam",
+    "Tanah Longsor",
+    "Banjir",
+    "Kerusakan Infrastruktur",
+    "Kecelakaan",
+    "Kriminalitas",
+    "Sosial",
+    "Lingkungan",
+    "Lainnya",
+]
+
 
 class PostCommentPayload(BaseModel):
-    post_id: Optional[str] = None
-    text: Optional[str] = None
-    author: Optional[str] = None
-    author_id: Optional[str] = None
-    timestamp: Optional[str] = None
-    like_count: Optional[int] = None
+    post_id: Optional[str] = None  # Crawler
+    text: Optional[str] = None  # Crawler
+    author: Optional[str] = None  # Crawler
+    author_id: Optional[str] = None  # Crawler
+    timestamp: Optional[str] = None  # Crawler
+    like_count: Optional[int] = None  # Crawler
 
 
 class PostFramePayload(BaseModel):
-    frame_bob: Optional[str] = None
-    context: Optional[str] = None
+    frame_bob: Optional[str] = None  # Crawler
+    context: Optional[str] = None  # Crawler (OCR text)
 
 
 class PostDataPayload(BaseModel):
-    thumbnail_frames: Optional[list[PostFramePayload]] = None
-    comments: Optional[list[PostCommentPayload]] = None
-    uploader: Optional[str] = None
-    uploader_id: Optional[str] = None
-    channel: Optional[str] = None
-    media_type: Optional[str] = None
-    like_count: Optional[int] = None
-    comment_count: Optional[int] = None
-    title: Optional[str] = None
-    duration: Optional[float] = None
+    thumbnail_frames: Optional[list[PostFramePayload]] = None  # Crawler
+    comments: Optional[list[PostCommentPayload]] = None  # Crawler
+    uploader: Optional[str] = None  # Crawler
+    uploader_id: Optional[str] = None  # Crawler
+    channel: Optional[str] = None  # Crawler
+    media_type: Optional[str] = None  # Crawler
+    like_count: Optional[int] = None  # Crawler
+    comment_count: Optional[int] = None  # Crawler
+    title: Optional[str] = None  # Crawler
+    duration: Optional[float] = None  # Crawler
 
 
 class PostPayload(BaseModel):
@@ -37,54 +51,137 @@ class PostPayload(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    source: Optional[str] = None
-    url: Optional[str] = None
-    taken_at: Optional[str] = None
-    caption: Optional[str] = None
-    thumbnail_bob: Optional[str] = None
-    data: Optional[PostDataPayload] = None
-    metadata: Optional[dict[str, Any]] = None
-    followed_tags: Optional[list[str]] = None
-    looked_up: bool = False
+    source: Optional[str] = None  # Crawler
+    url: Optional[str] = None  # Crawler
+    taken_at: Optional[str] = None  # Crawler
+    caption: Optional[str] = None  # Crawler
+    thumbnail_bob: Optional[str] = None  # Crawler / 2A BlockObject key
+    data: Optional[PostDataPayload] = None  # Crawler (1B fulfill)
+    metadata: Optional[dict[str, Any]] = None  # Crawler
+    followed_tags: Optional[list[str]] = None  # Crawler
+    looked_up: bool = False  # Crawler (1B fulfill)
+    validations: Optional[dict[str, Any]] = None  # Pipeline (carried 2A/2B validations)
 
     def to_crawler_dict(self) -> dict[str, Any]:
         return self.model_dump()
 
 
 class FirstValidateScores(BaseModel):
-    thumbnail_matches_caption: Optional[float] = None
-    thumbnail_actionable: Optional[float] = None
-    caption_actionable: Optional[float] = None
-    caption_has_context_and_location: Optional[float] = None
-    complaint_category: Optional[str] = None
-    complaint_category_confidence: Optional[float] = None
-    complaint_category_probabilities: dict[str, float] = Field(default_factory=dict)
+    thumbnail_matches_caption: Optional[float] = None  # Decision
+    thumbnail_actionable: Optional[float] = None  # Decision
+    caption_actionable: Optional[float] = None  # Decision
+    caption_has_context_and_location: Optional[float] = None  # Decision
+    complaint_category: Optional[str] = None  # Decision
+    complaint_category_confidence: Optional[float] = None  # Decision
+    complaint_category_probabilities: dict[str, float] = Field(default_factory=dict)  # Decision
+
+
+class FirstValidationSummary(BaseModel):
+    """Compact 2A validation summary carried in `validations.first`."""
+
+    matched: bool  # Gate (derived from Decision)
+    reason: str  # Gate (derived from Decision)
+    evaluated_caption: bool  # Metadata (2A runner)
+    evaluated_thumbnail: bool  # Metadata (2A runner)
+    scores: FirstValidateScores = Field(default_factory=FirstValidateScores)  # Decision
 
 
 class FirstValidateResult(BaseModel):
-    post_url: str
-    source: str
-    matched: bool
-    reason: str
-    evaluated_caption: bool
-    evaluated_thumbnail: bool
-    thumbnail_bob: Optional[str] = None
-    scores: FirstValidateScores = Field(default_factory=FirstValidateScores)
-    raw_answers: dict[str, Any] = Field(default_factory=dict)
+    post_url: str  # Metadata (post URL)
+    source: str  # Metadata (crawler source)
+    matched: bool  # Gate (derived from Decision)
+    reason: str  # Gate (derived from Decision)
+    evaluated_caption: bool  # Metadata (2A runner)
+    evaluated_thumbnail: bool  # Metadata (2A runner)
+    thumbnail_bob: Optional[str] = None  # Metadata (BlockObject key)
+    scores: FirstValidateScores = Field(default_factory=FirstValidateScores)  # Decision
+    raw_answers: dict[str, Any] = Field(default_factory=dict)  # Decision (raw API response)
 
 
-class SecondValidateResult(BaseModel):
-    """Reusable 2B output schema designed for `agy -p --json-schema`."""
+class LocationInfo(BaseModel):
+    """Verified Indonesian location hierarchy extracted by OSINT Harness."""
 
-    post_url: str
-    valid_location: bool
-    matched_region_entity: Optional[str] = None
-    target_agency: Optional[str] = None
-    is_recent_incident: bool
-    is_genuine_complaint: bool
-    sensitivity_tier: Literal["public_service", "sensitive_legal", "needs_evidence"]
-    priority_score: float
-    redacted_summary: str
+    model_config = ConfigDict(extra="forbid")
+
+    kecamatan: str = ""  # Harness (verified kecamatan without prefix, or "")
+    provinsi: str = ""  # Harness (verified provinsi without prefix, or "")
+    jalan: str = ""  # Harness (verified road name/corridor, or "")
+
+
+class AuthorityInfo(BaseModel):
+    """Responsible authority and its verified public response (if any)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str  # Harness (Name of authority)
+    score: ConfidenceLevel  # Harness (Importance for taking responsibility: low | medium | high)
+    confidence: ConfidenceLevel  # Harness (LLM confidence in writing this field: low | medium | high)
+    response: Optional[str] = None  # Harness (Response from the authority, if they have responded)
+    source: list[str] = Field(default_factory=list)  # Harness (Source URLs/domains of authority response)
+
+
+class OsintExtractionResult(BaseModel):
+    """Structured 2B OSINT extraction output produced directly by `agy -p --agent osint-extractor`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: str  # Harness (Event or post date in YYYY-MM-DD format)
+    location: LocationInfo  # Harness (Verified location hierarchy)
+    authorities: list[AuthorityInfo] = Field(default_factory=list)  # Harness (Responsible authorities & responses)
+    context: str  # Harness (PII-redacted concise factual Indonesian summary)
+    category: list[IncidentCategory] = Field(min_length=1)  # Harness (Controlled Indonesian categories)
+    confidence: ConfidenceLevel  # Harness (Overall verification confidence: low | medium | high)
+    sources: list[str] = Field(default_factory=list)  # Harness (Corroborating web search URLs/domains)
+    is_recent_incident: bool  # Harness (True if recent incident, False if old repost)
+    is_genuine_complaint: bool  # Harness (True if real complaint, False if sarcasm/spam/opini)
+    sensitivity_tier: Literal["public_service", "sensitive_legal", "needs_evidence"]  # Harness (Sensitivity tier)
+
+
+class SecondValidatePriorityScores(BaseModel):
+    """Calibrated 2B priority sub-scores computed by Decision (Jev 1.14) from Harness output."""
+
+    urgency_impact: Optional[float] = None  # Decision (Public safety risk & impact severity)
+    evidence_completeness: Optional[float] = None  # Decision (Location/source/frame/OCR completeness)
+    priority_score: float  # Decision (Weighted composite 0.0-1.0, decoupled from virality)
+
+
+class SecondValidateResult(OsintExtractionResult):
+    """Full Pilar 2B validation result stored in `validations.second`."""
+
+    post_url: str  # Metadata (Post URL)
+    source: str  # Metadata (Crawler source)
+    priority_score: float  # Decision (Calibrated 0.0-1.0 priority score from Jev 1.14)
+    priority_breakdown: SecondValidatePriorityScores = Field(
+        default_factory=lambda: SecondValidatePriorityScores(priority_score=0.0)
+    )  # Decision (Sub-score breakdown)
     publishing_decision: Literal[
         "auto_publish", "human_verifier", "needs_more_evidence", "reject"
-    ]
+    ]  # Gate (Deterministic Tiered Confidence Gate derived from Harness + Decision)
+    decision_reason: str = ""  # Gate (Human-readable gate explanation)
+
+
+class OsintMetadata(BaseModel):
+    """Execution metadata for the 2B OSINT Harness + Decision run stored in top-level `osint`."""
+
+    model: Optional[str] = None  # Metadata (Harness model ID used by agy)
+    agent: Optional[str] = None  # Metadata (Harness agent name, e.g. osint-extractor)
+    decision_model: Optional[str] = None  # Metadata (Decision model ID, e.g. jev-1.14)
+    executed_at: str  # Metadata (ISO-8601 UTC timestamp of when OSINT ran)
+    duration_seconds: float  # Metadata (Total 2B execution time in seconds)
+    images_inspected: int = 0  # Metadata (Number of local images passed to Harness)
+    comments_inspected: int = 0  # Metadata (Number of pruned comments passed to Harness)
+
+
+class ValidationsEnvelope(BaseModel):
+    """Merged 2A + 2B validation results carried in top-level `validations`."""
+
+    first: Optional[FirstValidationSummary] = None  # Decision + Gate (Pilar 2A)
+    second: SecondValidateResult  # Harness + Decision + Gate (Pilar 2B)
+
+
+class CoreReportPayload(BaseModel):
+    """Final JSON payload forwarded from `second_validate` to `services/core`."""
+
+    post: dict[str, Any]  # Crawler (PostInformation dict without duplicate validations)
+    validations: ValidationsEnvelope  # Merged 2A + 2B validations
+    osint: OsintMetadata  # Metadata (Model used, OSINT execution date, duration, counts)

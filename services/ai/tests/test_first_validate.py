@@ -37,7 +37,7 @@ from services.ai.media import (
     fetch_and_prepare_jev_image,
     upload_thumbnail_to_bob,
 )
-from services.ai.schemas import PostPayload, SecondValidateResult
+from services.ai.schemas import OsintExtractionResult, PostPayload, SecondValidateResult
 from services.ai.scripts.first_validate import callback as first_validate_callback
 from services.ai.storage import ValidationRepository
 from services.crawler.output import PostInformation
@@ -422,7 +422,8 @@ class TestFirstValidateRouter(unittest.TestCase):
         self.assertEqual(pub_kwargs["routing_key"], "fulfill")
         forwarded = json.loads(pub_kwargs["body"])
         self.assertEqual(forwarded["thumbnail_bob"], "bob-key-123.jpg")
-        self.assertTrue(forwarded["metadata"]["first_validate"]["matched"])
+        self.assertTrue(forwarded["validations"]["first"]["matched"])
+        self.assertNotIn("first_validate", forwarded.get("metadata") or {})
         self.ch.basic_ack.assert_called_once_with(42)
 
         stored = self.repo.get_by_url("https://instagram.com/p/abc/")
@@ -610,35 +611,60 @@ class TestFirstValidateRouter(unittest.TestCase):
 
 
 class TestAgyHarness(unittest.TestCase):
-    def test_build_command_and_validate_second_validate_result(self) -> None:
+    def test_build_command_and_validate_osint_extraction_result(self) -> None:
         sample = {
-            "post_url": "https://instagram.com/p/abc/",
-            "valid_location": True,
-            "matched_region_entity": "Kecamatan Coblong, Kota Bandung",
-            "target_agency": "Dinas Bina Marga",
+            "date": "2026-02-14",
+            "location": {
+                "kecamatan": "Coblong",
+                "provinsi": "Jawa Barat",
+                "jalan": "Jalan Ir. H. Djuanda",
+            },
+            "authorities": [
+                {
+                    "name": "Dinas Bina Marga",
+                    "score": "high",
+                    "confidence": "high",
+                    "response": "Tim perbaikan jalan telah dijadwalkan turun ke lokasi.",
+                    "source": ["https://bandung.go.id/berita/perbaikan-jalan"],
+                }
+            ],
+            "context": "Jalan berlubang membahayakan pengendara di Kecamatan Coblong, Jawa Barat.",
+            "category": ["Kerusakan Infrastruktur"],
+            "confidence": "high",
+            "sources": ["https://bandung.go.id/berita/perbaikan-jalan"],
             "is_recent_incident": True,
             "is_genuine_complaint": True,
             "sensitivity_tier": "public_service",
-            "priority_score": 0.86,
-            "redacted_summary": "Jalan berlubang membahayakan pengendara di Coblong.",
-            "publishing_decision": "auto_publish",
         }
         fake_proc = subprocess.CompletedProcess(
             args=["agy"], returncode=0, stdout=json.dumps(sample), stderr=""
         )
         runner = MagicMock(return_value=fake_proc)
         harness = AgyHarness(
-            config=AgyConfig(binary="agy", model="gemini-pro", effort="medium", timeout_seconds=90),
+            config=AgyConfig(
+                binary="agy",
+                agent="osint-extractor",
+                mode="auto",
+                model="gemini-pro",
+                effort="medium",
+                timeout_seconds=90,
+            ),
             runner=runner,
         )
 
-        res = harness.run("Validate this post", response_model=SecondValidateResult)
+        res = harness.run("Validate this post", response_model=OsintExtractionResult)
         cmd = runner.call_args.args[0]
         self.assertEqual(cmd[:5], ["agy", "-p", "Validate this post", "--output-format", "json"])
+        self.assertIn("--agent", cmd)
+        self.assertIn("osint-extractor", cmd)
+        self.assertIn("--mode", cmd)
         self.assertIn("--json-schema", cmd)
         self.assertIn("--print-timeout", cmd)
-        self.assertIsInstance(res.parsed, SecondValidateResult)
-        self.assertEqual(res.parsed.target_agency, "Dinas Bina Marga")
+        self.assertIsInstance(res.parsed, OsintExtractionResult)
+        self.assertEqual(res.parsed.authorities[0].name, "Dinas Bina Marga")
+        self.assertEqual(res.parsed.authorities[0].score, "high")
+        self.assertEqual(res.parsed.authorities[0].confidence, "high")
+        self.assertIsNotNone(res.parsed.authorities[0].response)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ from ..media import (
     fetch_and_prepare_jev_image,
     upload_thumbnail_to_bob,
 )
-from ..schemas import FirstValidateResult, PostPayload
+from ..schemas import FirstValidateResult, FirstValidationSummary, PostPayload
 from ..storage import ValidationRepository
 
 logger = logging.getLogger(__name__)
@@ -206,13 +206,16 @@ def process_first_validate(
             return HandlerOutcome(ack=False, requeue=True)
 
     post.thumbnail_bob = uploaded_bob_key
-    post.metadata["first_validate"] = {
-        "matched": True,
-        "reason": reason,
-        "evaluated_caption": has_caption,
-        "evaluated_thumbnail": has_thumbnail,
-        "scores": scores.model_dump(),
-    }
+    first_summary = FirstValidationSummary(
+        matched=True,
+        reason=reason,
+        evaluated_caption=has_caption,
+        evaluated_thumbnail=has_thumbnail,
+        scores=scores,
+    )
+    existing_validations = dict(post.validations or {})
+    existing_validations["first"] = first_summary.model_dump()
+    post.validations = existing_validations
 
     result = FirstValidateResult(
         post_url=url,

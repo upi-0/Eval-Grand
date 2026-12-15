@@ -25,6 +25,8 @@ class RabbitMQConfig:
     ai_exchange: str = "ai"
     crawler_exchange: str = "crawler"
     fulfill_routing_key: str = "fulfill"
+    core_exchange: str = "core"
+    core_report_routing_key: str = "report"
 
     @classmethod
     def from_env(cls) -> "RabbitMQConfig":
@@ -37,6 +39,8 @@ class RabbitMQConfig:
             ai_exchange=os.getenv("AI_EXCHANGE") or "ai",
             crawler_exchange=os.getenv("AI_CRAWLER_EXCHANGE") or "crawler",
             fulfill_routing_key=os.getenv("AI_CRAWLER_FULFILL_ROUTING_KEY") or "fulfill",
+            core_exchange=os.getenv("AI_CORE_EXCHANGE") or "core",
+            core_report_routing_key=os.getenv("AI_CORE_REPORT_ROUTING_KEY") or "report",
         )
 
 
@@ -107,21 +111,33 @@ class StorageConfig:
 @dataclass(frozen=True)
 class AgyConfig:
     binary: str = "agy"
+    agent: Optional[str] = "osint-extractor"
+    mode: Optional[str] = "auto"
     model: Optional[str] = None
     effort: Optional[str] = None
     timeout_seconds: int = 120
     sandbox: bool = False
+    cache_dir: str = "services/ai/data/cache"
+    max_comments: int = 15
+    media_timeout: float = 20.0
 
     @classmethod
     def from_env(cls) -> "AgyConfig":
+        agent = (os.getenv("AI_AGY_AGENT") or "osint-extractor").strip() or None
+        mode = (os.getenv("AI_AGY_MODE") or "auto").strip() or None
         model = (os.getenv("AI_AGY_MODEL") or "").strip() or None
         effort = (os.getenv("AI_AGY_EFFORT") or "").strip() or None
         return cls(
             binary=os.getenv("AI_AGY_BIN") or "agy",
+            agent=agent,
+            mode=mode,
             model=model,
             effort=effort,
             timeout_seconds=int(os.getenv("AI_AGY_TIMEOUT_SECONDS") or "120"),
             sandbox=_parse_bool(os.getenv("AI_AGY_SANDBOX"), default=False),
+            cache_dir=os.getenv("AI_HARNESS_CACHE_DIR") or "services/ai/data/cache",
+            max_comments=max(0, int(os.getenv("AI_HARNESS_MAX_COMMENTS") or "15")),
+            media_timeout=float(os.getenv("AI_HARNESS_MEDIA_TIMEOUT") or "20.0"),
         )
 
 

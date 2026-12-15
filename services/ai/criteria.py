@@ -1,10 +1,15 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from .config import FirstValidateCriteriaConfig
 from .decision.types import Choice, DecisionResponse, Noul, Question
-from .schemas import FirstValidateScores, PostPayload
+from .schemas import (
+    FirstValidateScores,
+    OsintExtractionResult,
+    PostPayload,
+    SecondValidatePriorityScores,
+)
 
 COMPLAINT_CATEGORY_CRITERIA: dict[str, str] = {
     "public_infrastructure": (
@@ -173,3 +178,126 @@ def evaluate_first_validate_gate(
             )
 
     return True, "Passed 2A First Validate criteria"
+
+
+def build_second_validate_state(
+    extraction: OsintExtractionResult,
+    post: PostPayload,
+    *,
+    pilot_region: str,
+) -> dict[str, Any]:
+    """Build Jev 1.14 input state from Harness output + non-viral evidence counts.
+
+    Intentionally excludes engagement/virality metrics (e.g. `like_count`) to uphold
+    Eval Grand's Anti-'No Viral No Justice' priority scoring principle.
+    """
+    frames = (post.data.thumbnail_frames or []) if post.data else []
+    comments = (post.data.comments or []) if post.data else []
+    ocr_count = sum(1 for f in frames if (f.context or "").strip())
+
+    return {
+        "pilot_region": pilot_region,
+        "source": (post.source or "unknown").strip() or "unknown",
+        "osint_extraction": extraction.model_dump(),
+        "evidence_signals": {
+            "frame_count": len(frames),
+            "comment_count": len(comments),
+            "ocr_text_count": ocr_count,
+            "corroborating_source_count": len(extraction.sources),
+            "authority_count": len(extraction.authorities),
+            "has_authority_response": any(
+                bool((a.response or "").strip()) for a in extraction.authorities
+            ),
+        },
+    }
+
+
+def build_second_validate_questions(*, pilot_region: str) -> dict[str, Question]:
+    """Build Jev 1.14 calibrated questions for Pilar 2B priority scoring."""
+    return {
+        "urgency_impact": Noul(
+            instructions=(
+                "Based on `osint_extraction` (context, category, location, authorities, "
+                f"sensitivity_tier) in {pilot_region}, how urgent and impactful is this "
+                "incident? Score higher for life-safety risks, major infrastructure "
+                "disruption, natural disasters, large affected populations, or serious "
+                "alleged legal/official violations — completely ignoring social media virality."
+            )
+        ),
+        "evidence_completeness": Noul(
+            instructions=(
+                "Based on `osint_extraction` and `evidence_signals`, how complete, "
+                "specific, and corroborated is the evidence? Score higher when location "
+                "(provinsi/kecamatan/jalan), event date, factual context, responsible "
+                "authorities, and external web sources are clearly established."
+            )
+        ),
+    }
+
+
+def extract_second_validate_priority(
+    response: DecisionResponse,
+) -> SecondValidatePriorityScores:
+    """Compute composite 2B `priority_score` (0.0-1.0) from Jev 1.14 answers."""
+    urgency = response.get_noul("urgency_impact")
+    evidence = response.get_noul("evidence_completeness")
+
+    if urgency is not None and evidence is not None:
+        composite = 0.65 * urgency + 0.35 * evidence
+    elif urgency is not None:
+        composite = urgency
+    elif evidence is not None:
+        composite = evidence
+    else:
+        composite = 0.0
+
+    clamped = round(max(0.0, min(1.0, composite)), 4)
+    return SecondValidatePriorityScores(
+        urgency_impact=urgency,
+        evidence_completeness=evidence,
+        priority_score=clamped,
+    )
+
+
+def evaluate_second_validate_gate(
+    extraction: OsintExtractionResult,
+    priority: SecondValidatePriorityScores,
+) -> tuple[
+    Literal["auto_publish", "human_verifier", "needs_more_evidence", "reject"],
+    str,
+]:
+    """Deterministic Pilar 2B Tiered Confidence Publishing Gate."""
+    if not extraction.is_genuine_complaint:
+        return "reject", "Rejected: not a genuine public complaint (sarcasm, spam, or opinion)"
+
+    if not extraction.is_recent_incident:
+        return "reject", "Rejected: old repost / not a recent incident"
+
+    if extraction.sensitivity_tier == "sensitive_legal":
+        return (
+            "human_verifier",
+            "Routed to independent human verifier: sensitive/legal tier requires review",
+        )
+
+    if extraction.sensitivity_tier == "needs_evidence" or extraction.confidence == "low":
+        return (
+            "needs_more_evidence",
+            (
+                f"Held in needs_more_evidence queue: sensitivity_tier="
+                f"{extraction.sensitivity_tier}, confidence={extraction.confidence}"
+            ),
+        )
+
+    if extraction.confidence == "medium":
+        return (
+            "human_verifier",
+            "Routed to independent human verifier: medium verification confidence",
+        )
+
+    return (
+        "auto_publish",
+        (
+            f"Auto-published: public_service tier with high confidence "
+            f"(priority_score={priority.priority_score:.2f})"
+        ),
+    )

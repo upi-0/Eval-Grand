@@ -49,6 +49,7 @@ class PostInformation:
     metadata: Optional[dict] = None
     followed_tags: Optional[list[str]] = None
     looked_up: bool = False
+    validations: Optional[dict] = None
 
     def fill_followed_tags(self, returning=True) -> "PostInformation | None":
         if self.caption is None:
