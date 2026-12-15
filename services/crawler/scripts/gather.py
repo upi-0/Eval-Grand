@@ -6,13 +6,6 @@ from ..scraper import SCRAPER
 from ..output import *
 from ..pipeline import *
 
-PIPELINE = {
-    "default": [
-        pipelinePrint,
-        pipelinePrint2
-    ]
-}
-
 def callback(ch: Channel, method, properties: BasicProperties, body):
     payload: dict = json.loads(body)
     

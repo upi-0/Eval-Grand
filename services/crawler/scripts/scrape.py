@@ -45,15 +45,16 @@ def callback(ch: Channel, method, properties: BasicProperties, body):
             cookie=bo["cookie"],
             target=bo["target"]
         )
-        result = scraper.scrape(data)
+        result = list(scraper.scrape(data))
 
         if result is None:
-            continue
+            print("NO POSTS")
+
+        print(bo["target"], len(result))
 
         for post in result:
-            print(post.url)
-            # ch.basic_publish(
-            #     exchange=AI_EXCHANGE,
-            #     routing_key=FIRST_VALIDATE_ROUTING_KEY,
-            #     body=json.dumps(asdict(post)),
-            # )
+            ch.basic_publish(
+                exchange=AI_EXCHANGE,
+                routing_key=FIRST_VALIDATE_ROUTING_KEY,
+                body=json.dumps(asdict(post)),
+            )
