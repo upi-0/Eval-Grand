@@ -1,0 +1,2861 @@
+{
+  "id": "6f5994d0-3bfe-4928-a17a-144eeecef194",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "core.authorities": {
+      "name": "authorities",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_type": {
+          "name": "authority_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'opd'"
+        },
+        "escalation_contact": {
+          "name": "escalation_contact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "authorities_slug_unique": {
+          "name": "authorities_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_authorities_slug_nonempty": {
+          "name": "chk_authorities_slug_nonempty",
+          "value": "char_length(trim(\"core\".\"authorities\".\"slug\")) > 0"
+        },
+        "chk_authorities_type": {
+          "name": "chk_authorities_type",
+          "value": "\"core\".\"authorities\".\"authority_type\" IN ('opd', 'aph', 'vertical_agency', 'other')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.authority_regencies": {
+      "name": "authority_regencies",
+      "schema": "core",
+      "columns": {
+        "authority_id": {
+          "name": "authority_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "regency_id": {
+          "name": "regency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_seen_at": {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_authority_regencies_regency_id": {
+          "name": "idx_authority_regencies_regency_id",
+          "columns": [
+            {
+              "expression": "regency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "authority_regencies_authority_id_authorities_id_fk": {
+          "name": "authority_regencies_authority_id_authorities_id_fk",
+          "tableFrom": "authority_regencies",
+          "tableTo": "authorities",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "authority_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "authority_regencies_regency_id_regencies_id_fk": {
+          "name": "authority_regencies_regency_id_regencies_id_fk",
+          "tableFrom": "authority_regencies",
+          "tableTo": "regencies",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "regency_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "authority_regencies_authority_id_regency_id_pk": {
+          "name": "authority_regencies_authority_id_regency_id_pk",
+          "columns": [
+            "authority_id",
+            "regency_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.kecamatans": {
+      "name": "kecamatans",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "regency_id": {
+          "name": "regency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_kecamatans_regency_id": {
+          "name": "idx_kecamatans_regency_id",
+          "columns": [
+            {
+              "expression": "regency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "kecamatans_regency_id_regencies_id_fk": {
+          "name": "kecamatans_regency_id_regencies_id_fk",
+          "tableFrom": "kecamatans",
+          "tableTo": "regencies",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "regency_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_kecamatans_regency_slug": {
+          "name": "uq_kecamatans_regency_slug",
+          "nullsNotDistinct": false,
+          "columns": [
+            "regency_id",
+            "slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_kecamatans_slug_nonempty": {
+          "name": "chk_kecamatans_slug_nonempty",
+          "value": "char_length(trim(\"core\".\"kecamatans\".\"slug\")) > 0"
+        },
+        "chk_kecamatans_reserved_subpaths": {
+          "name": "chk_kecamatans_reserved_subpaths",
+          "value": "\"core\".\"kecamatans\".\"slug\" NOT IN ('needs-evidence', 'scorecard', 'audit-log')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.provinces": {
+      "name": "provinces",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "provinces_slug_unique": {
+          "name": "provinces_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_provinces_slug_nonempty": {
+          "name": "chk_provinces_slug_nonempty",
+          "value": "char_length(trim(\"core\".\"provinces\".\"slug\")) > 0"
+        },
+        "chk_provinces_name_nonempty": {
+          "name": "chk_provinces_name_nonempty",
+          "value": "char_length(trim(\"core\".\"provinces\".\"name\")) > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.regencies": {
+      "name": "regencies",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "province_id": {
+          "name": "province_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "regency_type": {
+          "name": "regency_type",
+          "type": "regency_type",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_pilot": {
+          "name": "is_pilot",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_regencies_province_id": {
+          "name": "idx_regencies_province_id",
+          "columns": [
+            {
+              "expression": "province_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "regencies_province_id_provinces_id_fk": {
+          "name": "regencies_province_id_provinces_id_fk",
+          "tableFrom": "regencies",
+          "tableTo": "provinces",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "province_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "regencies_slug_unique": {
+          "name": "regencies_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_regencies_slug_nonempty": {
+          "name": "chk_regencies_slug_nonempty",
+          "value": "char_length(trim(\"core\".\"regencies\".\"slug\")) > 0"
+        },
+        "chk_regencies_name_nonempty": {
+          "name": "chk_regencies_name_nonempty",
+          "value": "char_length(trim(\"core\".\"regencies\".\"name\")) > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.report_authorities": {
+      "name": "report_authorities",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_id": {
+          "name": "authority_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "responsibility_score": {
+          "name": "responsibility_score",
+          "type": "confidence_level",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "llm_confidence": {
+          "name": "llm_confidence",
+          "type": "confidence_level",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "osint_detected_response": {
+          "name": "osint_detected_response",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "osint_response_sources": {
+          "name": "osint_response_sources",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_report_authorities_authority_id": {
+          "name": "idx_report_authorities_authority_id",
+          "columns": [
+            {
+              "expression": "authority_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "report_authorities_report_id_reports_id_fk": {
+          "name": "report_authorities_report_id_reports_id_fk",
+          "tableFrom": "report_authorities",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "report_authorities_authority_id_authorities_id_fk": {
+          "name": "report_authorities_authority_id_authorities_id_fk",
+          "tableFrom": "report_authorities",
+          "tableTo": "authorities",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "authority_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_report_authorities": {
+          "name": "uq_report_authorities",
+          "nullsNotDistinct": false,
+          "columns": [
+            "report_id",
+            "authority_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.report_categories": {
+      "name": "report_categories",
+      "schema": "core",
+      "columns": {
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "incident_category",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_primary": {
+          "name": "is_primary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "idx_report_categories_category": {
+          "name": "idx_report_categories_category",
+          "columns": [
+            {
+              "expression": "category",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "report_categories_report_id_reports_id_fk": {
+          "name": "report_categories_report_id_reports_id_fk",
+          "tableFrom": "report_categories",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "report_categories_report_id_category_pk": {
+          "name": "report_categories_report_id_category_pk",
+          "columns": [
+            "report_id",
+            "category"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.report_frames": {
+      "name": "report_frames",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "raw_intake_id": {
+          "name": "raw_intake_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "frame_order": {
+          "name": "frame_order",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "frame_bob": {
+          "name": "frame_bob",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_thumbnail": {
+          "name": "is_thumbnail",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "is_pii_blurred": {
+          "name": "is_pii_blurred",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "ocr_context": {
+          "name": "ocr_context",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_report_frames_report_id": {
+          "name": "idx_report_frames_report_id",
+          "columns": [
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "frame_order",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "report_frames_report_id_reports_id_fk": {
+          "name": "report_frames_report_id_reports_id_fk",
+          "tableFrom": "report_frames",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "report_frames_raw_intake_id_report_raw_intakes_id_fk": {
+          "name": "report_frames_raw_intake_id_report_raw_intakes_id_fk",
+          "tableFrom": "report_frames",
+          "tableTo": "report_raw_intakes",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "raw_intake_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_report_frames_order": {
+          "name": "chk_report_frames_order",
+          "value": "\"core\".\"report_frames\".\"frame_order\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.report_raw_intakes": {
+      "name": "report_raw_intakes",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_primary": {
+          "name": "is_primary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "post_url": {
+          "name": "post_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_platform": {
+          "name": "source_platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "taken_at": {
+          "name": "taken_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caption": {
+          "name": "caption",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_bob": {
+          "name": "thumbnail_bob",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "media_type": {
+          "name": "media_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "numeric(8, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "uploader": {
+          "name": "uploader",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "uploader_id": {
+          "name": "uploader_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "comments_jsonb": {
+          "name": "comments_jsonb",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "like_count": {
+          "name": "like_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "comment_count": {
+          "name": "comment_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "followed_tags": {
+          "name": "followed_tags",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "looked_up": {
+          "name": "looked_up",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "raw_metadata_jsonb": {
+          "name": "raw_metadata_jsonb",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_validation_matched": {
+          "name": "first_validation_matched",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_validation_reason": {
+          "name": "first_validation_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_validation_evaluated_caption": {
+          "name": "first_validation_evaluated_caption",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_validation_evaluated_thumbnail": {
+          "name": "first_validation_evaluated_thumbnail",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_validation_scores_jsonb": {
+          "name": "first_validation_scores_jsonb",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ingested_at": {
+          "name": "ingested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_report_raw_intakes_report_id": {
+          "name": "idx_report_raw_intakes_report_id",
+          "columns": [
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "report_raw_intakes_report_id_reports_id_fk": {
+          "name": "report_raw_intakes_report_id_reports_id_fk",
+          "tableFrom": "report_raw_intakes",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "report_raw_intakes_post_url_unique": {
+          "name": "report_raw_intakes_post_url_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "post_url"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.report_sources": {
+      "name": "report_sources",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_ref": {
+          "name": "source_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "report_sources_report_id_reports_id_fk": {
+          "name": "report_sources_report_id_reports_id_fk",
+          "tableFrom": "report_sources",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_report_sources": {
+          "name": "uq_report_sources",
+          "nullsNotDistinct": false,
+          "columns": [
+            "report_id",
+            "source_ref"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.reports": {
+      "name": "reports",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "province_id": {
+          "name": "province_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "regency_id": {
+          "name": "regency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kecamatan_id": {
+          "name": "kecamatan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "jalan": {
+          "name": "jalan",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "incident_date": {
+          "name": "incident_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context": {
+          "name": "context",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "confidence_level",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_recent_incident": {
+          "name": "is_recent_incident",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_genuine_complaint": {
+          "name": "is_genuine_complaint",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sensitivity_tier": {
+          "name": "sensitivity_tier",
+          "type": "sensitivity_tier",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "priority_score": {
+          "name": "priority_score",
+          "type": "numeric(5, 4)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0.0000'"
+        },
+        "urgency_impact": {
+          "name": "urgency_impact",
+          "type": "numeric(5, 4)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evidence_completeness": {
+          "name": "evidence_completeness",
+          "type": "numeric(5, 4)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clustered_post_count": {
+          "name": "clustered_post_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "publishing_decision": {
+          "name": "publishing_decision",
+          "type": "publishing_decision",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "initial_publishing_decision": {
+          "name": "initial_publishing_decision",
+          "type": "publishing_decision",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_reason": {
+          "name": "decision_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "primary_source_platform": {
+          "name": "primary_source_platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
+        "sla_status": {
+          "name": "sla_status",
+          "type": "sla_status",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'on_track'"
+        },
+        "sla_hours_limit": {
+          "name": "sla_hours_limit",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 48
+        },
+        "sla_deadline_at": {
+          "name": "sla_deadline_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sla_escalated_at": {
+          "name": "sla_escalated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "missing_evidence_hints": {
+          "name": "missing_evidence_hints",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "osint_model": {
+          "name": "osint_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "osint_agent": {
+          "name": "osint_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decision_model": {
+          "name": "decision_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "osint_executed_at": {
+          "name": "osint_executed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "osint_duration_seconds": {
+          "name": "osint_duration_seconds",
+          "type": "numeric(8, 3)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0.000'"
+        },
+        "osint_images_inspected": {
+          "name": "osint_images_inspected",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "osint_comments_inspected": {
+          "name": "osint_comments_inspected",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_reports_public_priority": {
+          "name": "idx_reports_public_priority",
+          "columns": [
+            {
+              "expression": "\"priority_score\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"published_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"reports\".\"publishing_decision\" = 'auto_publish'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_reports_public_region_priority": {
+          "name": "idx_reports_public_region_priority",
+          "columns": [
+            {
+              "expression": "regency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kecamatan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"priority_score\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"reports\".\"publishing_decision\" = 'auto_publish'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_reports_verifier_queue": {
+          "name": "idx_reports_verifier_queue",
+          "columns": [
+            {
+              "expression": "sensitivity_tier",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"priority_score\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"reports\".\"publishing_decision\" = 'human_verifier'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_reports_needs_evidence_queue": {
+          "name": "idx_reports_needs_evidence_queue",
+          "columns": [
+            {
+              "expression": "regency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"created_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"reports\".\"publishing_decision\" = 'needs_more_evidence'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_reports_sla_worker": {
+          "name": "idx_reports_sla_worker",
+          "columns": [
+            {
+              "expression": "sla_deadline_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"reports\".\"publishing_decision\" = 'auto_publish' AND \"core\".\"reports\".\"sla_status\" IN ('on_track', 'approaching', 'normative', 'disputed')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "reports_province_id_provinces_id_fk": {
+          "name": "reports_province_id_provinces_id_fk",
+          "tableFrom": "reports",
+          "tableTo": "provinces",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "province_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "reports_regency_id_regencies_id_fk": {
+          "name": "reports_regency_id_regencies_id_fk",
+          "tableFrom": "reports",
+          "tableTo": "regencies",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "regency_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "reports_kecamatan_id_kecamatans_id_fk": {
+          "name": "reports_kecamatan_id_kecamatans_id_fk",
+          "tableFrom": "reports",
+          "tableTo": "kecamatans",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "kecamatan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "reports_public_id_unique": {
+          "name": "reports_public_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_reports_priority_range": {
+          "name": "chk_reports_priority_range",
+          "value": "\"core\".\"reports\".\"priority_score\" >= 0 AND \"core\".\"reports\".\"priority_score\" <= 1"
+        },
+        "chk_reports_urgency_range": {
+          "name": "chk_reports_urgency_range",
+          "value": "\"core\".\"reports\".\"urgency_impact\" IS NULL OR (\"core\".\"reports\".\"urgency_impact\" >= 0 AND \"core\".\"reports\".\"urgency_impact\" <= 1)"
+        },
+        "chk_reports_evidence_range": {
+          "name": "chk_reports_evidence_range",
+          "value": "\"core\".\"reports\".\"evidence_completeness\" IS NULL OR (\"core\".\"reports\".\"evidence_completeness\" >= 0 AND \"core\".\"reports\".\"evidence_completeness\" <= 1)"
+        },
+        "chk_reports_cluster_count": {
+          "name": "chk_reports_cluster_count",
+          "value": "\"core\".\"reports\".\"clustered_post_count\" >= 1"
+        },
+        "chk_reports_sla_hours": {
+          "name": "chk_reports_sla_hours",
+          "value": "\"core\".\"reports\".\"sla_hours_limit\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.audit_logs": {
+      "name": "audit_logs",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actor_role": {
+          "name": "actor_role",
+          "type": "audit_actor_role",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_label": {
+          "name": "actor_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "audit_action",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "regency_id": {
+          "name": "regency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metadata_jsonb": {
+          "name": "metadata_jsonb",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "internal_only": {
+          "name": "internal_only",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "idx_audit_logs_public_feed": {
+          "name": "idx_audit_logs_public_feed",
+          "columns": [
+            {
+              "expression": "\"occurred_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"audit_logs\".\"internal_only\" = FALSE",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_audit_logs_public_regency_feed": {
+          "name": "idx_audit_logs_public_regency_feed",
+          "columns": [
+            {
+              "expression": "regency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"occurred_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"audit_logs\".\"internal_only\" = FALSE",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_audit_logs_verifier_feed": {
+          "name": "idx_audit_logs_verifier_feed",
+          "columns": [
+            {
+              "expression": "action",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"occurred_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_audit_logs_report_id": {
+          "name": "idx_audit_logs_report_id",
+          "columns": [
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"occurred_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "audit_logs_actor_user_id_users_id_fk": {
+          "name": "audit_logs_actor_user_id_users_id_fk",
+          "tableFrom": "audit_logs",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "audit_logs_report_id_reports_id_fk": {
+          "name": "audit_logs_report_id_reports_id_fk",
+          "tableFrom": "audit_logs",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "audit_logs_regency_id_regencies_id_fk": {
+          "name": "audit_logs_regency_id_regencies_id_fk",
+          "tableFrom": "audit_logs",
+          "tableTo": "regencies",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "regency_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.citizen_contributions": {
+      "name": "citizen_contributions",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "contribution_type",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "contribution_status",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "jalan_landmark": {
+          "name": "jalan_landmark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_date": {
+          "name": "observed_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attachment_bob": {
+          "name": "attachment_bob",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attachment_label": {
+          "name": "attachment_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_validation_jsonb": {
+          "name": "ai_validation_jsonb",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_by_user_id": {
+          "name": "reviewed_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewer_reason": {
+          "name": "reviewer_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_citizen_contributions_verifier_queue": {
+          "name": "idx_citizen_contributions_verifier_queue",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"citizen_contributions\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_citizen_contributions_report_id": {
+          "name": "idx_citizen_contributions_report_id",
+          "columns": [
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"created_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "citizen_contributions_report_id_reports_id_fk": {
+          "name": "citizen_contributions_report_id_reports_id_fk",
+          "tableFrom": "citizen_contributions",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "citizen_contributions_reviewed_by_user_id_users_id_fk": {
+          "name": "citizen_contributions_reviewed_by_user_id_users_id_fk",
+          "tableFrom": "citizen_contributions",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "reviewed_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_citizen_contributions_note_len": {
+          "name": "chk_citizen_contributions_note_len",
+          "value": "char_length(trim(\"core\".\"citizen_contributions\".\"note\")) >= 10"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.official_responses": {
+      "name": "official_responses",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_id": {
+          "name": "authority_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "responder_user_id": {
+          "name": "responder_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "audit_status": {
+          "name": "audit_status",
+          "type": "response_audit_status",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "audit_is_substantive": {
+          "name": "audit_is_substantive",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "audit_label": {
+          "name": "audit_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "audit_missing_elements": {
+          "name": "audit_missing_elements",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "audit_explanation": {
+          "name": "audit_explanation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "audit_model": {
+          "name": "audit_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proof_of_action_note": {
+          "name": "proof_of_action_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proof_of_action_media_bob": {
+          "name": "proof_of_action_media_bob",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "procedural_status": {
+          "name": "procedural_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registration_number": {
+          "name": "registration_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_resolution": {
+          "name": "requested_resolution",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "is_resolution": {
+          "name": "is_resolution",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_official_responses_report_id": {
+          "name": "idx_official_responses_report_id",
+          "columns": [
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_official_responses_authority_id": {
+          "name": "idx_official_responses_authority_id",
+          "columns": [
+            {
+              "expression": "authority_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"created_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "official_responses_report_id_reports_id_fk": {
+          "name": "official_responses_report_id_reports_id_fk",
+          "tableFrom": "official_responses",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "official_responses_authority_id_authorities_id_fk": {
+          "name": "official_responses_authority_id_authorities_id_fk",
+          "tableFrom": "official_responses",
+          "tableTo": "authorities",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "authority_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "official_responses_responder_user_id_users_id_fk": {
+          "name": "official_responses_responder_user_id_users_id_fk",
+          "tableFrom": "official_responses",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "responder_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_official_responses_completed_audit": {
+          "name": "chk_official_responses_completed_audit",
+          "value": "\"core\".\"official_responses\".\"audit_status\" <> 'completed' OR (\"core\".\"official_responses\".\"audit_is_substantive\" IS NOT NULL AND \"core\".\"official_responses\".\"audit_label\" IS NOT NULL AND \"core\".\"official_responses\".\"audit_explanation\" IS NOT NULL)"
+        },
+        "chk_official_responses_resolution_substantive": {
+          "name": "chk_official_responses_resolution_substantive",
+          "value": "NOT \"core\".\"official_responses\".\"is_resolution\" OR (\"core\".\"official_responses\".\"audit_status\" = 'completed' AND \"core\".\"official_responses\".\"audit_is_substantive\" IS TRUE)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.sessions": {
+      "name": "sessions",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ip_address": {
+          "name": "ip_address",
+          "type": "inet",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_sessions_user_active": {
+          "name": "idx_sessions_user_active",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"expires_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"sessions\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sessions_user_id_users_id_fk": {
+          "name": "sessions_user_id_users_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sessions_token_hash_unique": {
+          "name": "sessions_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.sla_escalations": {
+      "name": "sla_escalations",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_id": {
+          "name": "authority_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "escalation_reason",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "escalation_level": {
+          "name": "escalation_level",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "previous_deadline_at": {
+          "name": "previous_deadline_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "new_deadline_at": {
+          "name": "new_deadline_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notified_target": {
+          "name": "notified_target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "escalated_at": {
+          "name": "escalated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_sla_escalations_report_id": {
+          "name": "idx_sla_escalations_report_id",
+          "columns": [
+            {
+              "expression": "report_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"escalated_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_sla_escalations_authority_id": {
+          "name": "idx_sla_escalations_authority_id",
+          "columns": [
+            {
+              "expression": "authority_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"escalated_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sla_escalations_report_id_reports_id_fk": {
+          "name": "sla_escalations_report_id_reports_id_fk",
+          "tableFrom": "sla_escalations",
+          "tableTo": "reports",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "report_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "sla_escalations_authority_id_authorities_id_fk": {
+          "name": "sla_escalations_authority_id_authorities_id_fk",
+          "tableFrom": "sla_escalations",
+          "tableTo": "authorities",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "authority_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_sla_escalations_level": {
+          "name": "chk_sla_escalations_level",
+          "value": "\"core\".\"sla_escalations\".\"escalation_level\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.users": {
+      "name": "users",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "password_hash": {
+          "name": "password_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "user_role",
+          "typeSchema": "core",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_label": {
+          "name": "display_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_id": {
+          "name": "authority_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "last_login_at": {
+          "name": "last_login_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_users_authority_id": {
+          "name": "idx_users_authority_id",
+          "columns": [
+            {
+              "expression": "authority_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"users\".\"authority_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "users_authority_id_authorities_id_fk": {
+          "name": "users_authority_id_authorities_id_fk",
+          "tableFrom": "users",
+          "tableTo": "authorities",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "authority_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "users_email_unique": {
+          "name": "users_email_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "email"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_users_role_authority_scope": {
+          "name": "chk_users_role_authority_scope",
+          "value": "(\"core\".\"users\".\"role\" = 'OPD_RESPONDER' AND \"core\".\"users\".\"authority_id\" IS NOT NULL) OR (\"core\".\"users\".\"role\" IN ('VERIFIER', 'ADMIN') AND \"core\".\"users\".\"authority_id\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "ai.validated_posts": {
+      "name": "validated_posts",
+      "schema": "ai",
+      "columns": {
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stage": {
+          "name": "stage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thumbnail_bob": {
+          "name": "thumbnail_bob",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "scores_json": {
+          "name": "scores_json",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "payload_json": {
+          "name": "payload_json",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_ai_validated_posts_status": {
+          "name": "idx_ai_validated_posts_status",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_ai_validated_posts_stage_status": {
+          "name": "idx_ai_validated_posts_stage_status",
+          "columns": [
+            {
+              "expression": "stage",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"updated_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_ai_validated_posts_stage": {
+          "name": "chk_ai_validated_posts_stage",
+          "value": "\"ai\".\"validated_posts\".\"stage\" IN ('first_validate', 'second_validate')"
+        },
+        "chk_ai_validated_posts_stage_status": {
+          "name": "chk_ai_validated_posts_stage_status",
+          "value": "(\"ai\".\"validated_posts\".\"stage\" = 'first_validate' AND \"ai\".\"validated_posts\".\"status\" IN ('matched', 'rejected')) OR (\"ai\".\"validated_posts\".\"stage\" = 'second_validate' AND \"ai\".\"validated_posts\".\"status\" IN ('auto_publish', 'human_verifier', 'needs_more_evidence', 'reject'))"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "core.audit_action": {
+      "name": "audit_action",
+      "schema": "core",
+      "values": [
+        "AI_FIRST_VALIDATE_MATCHED",
+        "AI_FIRST_VALIDATE_REJECTED",
+        "AUTO_PUBLISH",
+        "QUEUE_VERIFIER",
+        "QUEUE_NEEDS_EVIDENCE",
+        "REJECT",
+        "VERIFIER_APPROVE",
+        "VERIFIER_HOLD",
+        "VERIFIER_REJECT",
+        "OPD_RESPONSE",
+        "OPD_RESOLVE",
+        "SLA_OVERDUE_ESCALATION",
+        "CONTRIBUTION_APPROVED",
+        "CONTRIBUTION_REJECTED",
+        "SLA_REOPENED_DISPUTE",
+        "USER_PASSWORD_RESET"
+      ]
+    },
+    "core.audit_actor_role": {
+      "name": "audit_actor_role",
+      "schema": "core",
+      "values": [
+        "SYSTEM_GATE",
+        "VERIFIER",
+        "OPD_RESPONDER",
+        "SLA_WORKER",
+        "ADMIN"
+      ]
+    },
+    "core.confidence_level": {
+      "name": "confidence_level",
+      "schema": "core",
+      "values": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "core.contribution_status": {
+      "name": "contribution_status",
+      "schema": "core",
+      "values": [
+        "pending",
+        "approved",
+        "rejected"
+      ]
+    },
+    "core.contribution_type": {
+      "name": "contribution_type",
+      "schema": "core",
+      "values": [
+        "evidence",
+        "dispute",
+        "needs_evidence_contribute"
+      ]
+    },
+    "core.escalation_reason": {
+      "name": "escalation_reason",
+      "schema": "core",
+      "values": [
+        "sla_overdue",
+        "citizen_dispute_reopen"
+      ]
+    },
+    "core.incident_category": {
+      "name": "incident_category",
+      "schema": "core",
+      "values": [
+        "Bencana Alam",
+        "Tanah Longsor",
+        "Banjir",
+        "Kerusakan Infrastruktur",
+        "Kecelakaan",
+        "Kriminalitas",
+        "Sosial",
+        "Lingkungan",
+        "Lainnya"
+      ]
+    },
+    "core.publishing_decision": {
+      "name": "publishing_decision",
+      "schema": "core",
+      "values": [
+        "auto_publish",
+        "human_verifier",
+        "needs_more_evidence",
+        "reject"
+      ]
+    },
+    "core.regency_type": {
+      "name": "regency_type",
+      "schema": "core",
+      "values": [
+        "KOTA",
+        "KABUPATEN"
+      ]
+    },
+    "core.response_audit_status": {
+      "name": "response_audit_status",
+      "schema": "core",
+      "values": [
+        "pending",
+        "completed",
+        "failed"
+      ]
+    },
+    "core.sensitivity_tier": {
+      "name": "sensitivity_tier",
+      "schema": "core",
+      "values": [
+        "public_service",
+        "sensitive_legal",
+        "needs_evidence"
+      ]
+    },
+    "core.sla_status": {
+      "name": "sla_status",
+      "schema": "core",
+      "values": [
+        "on_track",
+        "approaching",
+        "normative",
+        "overdue",
+        "resolved",
+        "disputed"
+      ]
+    },
+    "core.user_role": {
+      "name": "user_role",
+      "schema": "core",
+      "values": [
+        "OPD_RESPONDER",
+        "VERIFIER",
+        "ADMIN"
+      ]
+    }
+  },
+  "schemas": {
+    "ai": "ai",
+    "core": "core"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {
+    "core.v_authority_scorecard": {
+      "columns": {
+        "authority_id": {
+          "name": "authority_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_slug": {
+          "name": "authority_slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_name": {
+          "name": "authority_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authority_type": {
+          "name": "authority_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "regency_slugs": {
+          "name": "regency_slugs",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "regency_names": {
+          "name": "regency_names",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_cases": {
+          "name": "total_cases",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "substantive_count": {
+          "name": "substantive_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "normative_count": {
+          "name": "normative_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "overdue_count": {
+          "name": "overdue_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resolved_count": {
+          "name": "resolved_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "disputed_count": {
+          "name": "disputed_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "substantive_rate": {
+          "name": "substantive_rate",
+          "type": "numeric(5, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "median_response_hours": {
+          "name": "median_response_hours",
+          "type": "numeric(8, 2)",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "name": "v_authority_scorecard",
+      "schema": "core",
+      "isExisting": true,
+      "materialized": false
+    }
+  },
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
