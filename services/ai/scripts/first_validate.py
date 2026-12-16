@@ -76,7 +76,7 @@ def process_first_validate(
 
     url = (post.url or "").strip()
     if not url:
-        logger.warning("[first_validate] Skipping post with missing/empty url")
+        logger.warning("Skipping post with missing/empty url")
         return HandlerOutcome(ack=True, skipped_reason="missing_url")
 
     post.url = url
@@ -87,7 +87,7 @@ def process_first_validate(
     existing = repo.get_by_url(url)
     if existing is not None:
         logger.info(
-            "[first_validate] Skipping duplicate post url=%s (existing status=%s)",
+            "Skipping duplicate post url=%s (existing status=%s)",
             url,
             existing.status,
         )
@@ -116,7 +116,7 @@ def process_first_validate(
         except MediaDownloadError as exc:
             if caption:
                 logger.warning(
-                    "[first_validate] Thumbnail download failed for %s (%s); falling back to caption-only",
+                    "Thumbnail download failed for %s (%s); falling back to caption-only",
                     url,
                     exc,
                 )
@@ -157,7 +157,7 @@ def process_first_validate(
         )
     except DecisionAPIError as exc:
         logger.error(
-            "[first_validate] Decision API error for %s (transient=%s): %s",
+            "Decision API error for %s (transient=%s): %s",
             url,
             exc.transient,
             exc,
@@ -199,7 +199,7 @@ def process_first_validate(
             )
         except Exception as exc:
             logger.error(
-                "[first_validate] BlockObject upload failed for %s: %s",
+                "BlockObject upload failed for %s: %s",
                 url,
                 exc,
             )
