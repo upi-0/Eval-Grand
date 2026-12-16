@@ -9,3 +9,5 @@ apps/web/dist
 apps/web/public/demo-media
 services/core/dist
 tsconfig.tsbuildinfo
+session*.json
+*.tsbuildinfo

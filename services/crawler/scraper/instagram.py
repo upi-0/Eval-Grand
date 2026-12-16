@@ -49,7 +49,7 @@ def _configure_transport(cl: Client, proxy: Optional[str], tls_verify: bool | st
     cl.set_tls_verify(tls_verify)
 
 
-ef _load_session_ids() -> list[str]:
+def _load_session_ids() -> list[str]:
     """Load daftar session_id dari IG_SESSIONIDS, IG_SESSIONID, atau SESSIONID_FILE."""
     raw_items: list[str] = []
 
@@ -133,7 +133,7 @@ def get_client(
         cl.delay_range = [1, 3]
 
         if not force_refresh and session_file.exists():
-            logger.info("[instagram] Loading existing session [%s] from %s", key, session_file)
+            logger.info("Loading existing session [%s] from %s", key, session_file)
             try:
                 cl.load_settings(session_file)
                 # Re-apply proxy/transport/TLS settings because load_settings() restores
@@ -143,9 +143,9 @@ def get_client(
                     _CACHED_CLIENTS[key] = cl
                     return cl
             except Exception as exc:
-                logger.warning("[instagram] Failed to load %s: %s", session_file, exc)
+                logger.warning("Failed to load %s: %s", session_file, exc)
 
-        logger.info("[instagram] Logging in via sessionid [%s]", key)
+        logger.info("Logging in via sessionid [%s]", key)
         cl.login_by_sessionid(unquote(target_sid))
         cl.dump_settings(session_file)
         _CACHED_CLIENTS[key] = cl
@@ -168,7 +168,7 @@ def get_client(
     cl.delay_range = [1, 3]
 
     if not force_refresh and SESSION_FILE.exists():
-        logger.info("[instagram] Loading existing session from %s", SESSION_FILE)
+        logger.info("Loading existing session from %s", SESSION_FILE)
         try:
             cl.load_settings(SESSION_FILE)
             # Re-apply proxy/transport/TLS settings because load_settings() restores
@@ -178,10 +178,10 @@ def get_client(
                 _CACHED_CLIENTS[fallback_key] = cl
                 return cl
         except Exception as exc:
-            logger.warning("[instagram] Failed to load %s: %s", SESSION_FILE, exc)
+            logger.warning("Failed to load %s: %s", SESSION_FILE, exc)
 
     if username and password:
-        logger.info("[instagram] Logging in as %s", username)
+        logger.info("Logging in as %s", username)
         cl.login(username, password, verification_code=verification_code)
         cl.dump_settings(SESSION_FILE)
         _CACHED_CLIENTS[fallback_key] = cl
@@ -219,7 +219,7 @@ def fetch_hashtag_medias(cl: Client, tag: str, amount: int = 5) -> list[Media]:
         try:
             extracted.append(extract_media_v1(item))
         except Exception as exc:
-            logger.warning("[instagram] Skipping malformed media node: %s", exc)
+            logger.warning("Skipping malformed media node: %s", exc)
 
     # Sort descending by taken_at so the most recent posts appear first
     extracted.sort(key=lambda m: m.taken_at or 0, reverse=True)
@@ -543,14 +543,14 @@ class InstagramScraper(Scraper):
                 )
                 self._current_sessionid = next_sid
                 logger.info(
-                    "[instagram] Switched active session to [%s] (user_id=%s)",
+                    "Switched active session to [%s] (user_id=%s)",
                     _session_key(next_sid),
                     getattr(self.client, "user_id", None),
                 )
                 return self.client
             except Exception as exc:
                 logger.warning(
-                    "[instagram] Session [%s] failed, trying next session: %s",
+                    "Session [%s] failed, trying next session: %s",
                     _session_key(next_sid),
                     exc,
                 )
@@ -630,7 +630,7 @@ class InstagramScraper(Scraper):
             try:
                 extracted.append(extract_media_v1(item))
             except Exception as exc:
-                logger.warning("[instagram] Skipping malformed media node: %s", exc)
+                logger.warning("Skipping malformed media node: %s", exc)
 
         extracted.sort(key=lambda m: m.taken_at or 0, reverse=True)
         return extracted[:amount]        
