@@ -40,7 +40,7 @@ def _get_defaults() -> tuple[AIConfig, ValidationRepository, DecisionClient]:
     if _DEFAULT_CONFIG is None:
         _DEFAULT_CONFIG = AIConfig.from_env()
     if _DEFAULT_REPO is None:
-        _DEFAULT_REPO = ValidationRepository(db_path=_DEFAULT_CONFIG.storage.db_path)
+        _DEFAULT_REPO = ValidationRepository.from_config(_DEFAULT_CONFIG.storage)
     if _DEFAULT_CLIENT is None:
         _DEFAULT_CLIENT = DecisionClient(config=_DEFAULT_CONFIG.decision)
     return _DEFAULT_CONFIG, _DEFAULT_REPO, _DEFAULT_CLIENT

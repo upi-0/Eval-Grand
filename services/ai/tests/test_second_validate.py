@@ -55,7 +55,7 @@ from services.ai.scripts.second_validate import (
     callback as second_validate_callback,
     process_second_validate,
 )
-from services.ai.storage import ValidationRepository
+from services.ai.storage import InMemoryValidationRepository
 
 
 def _make_jpeg_bytes(size: tuple[int, int] = (320, 240)) -> bytes:
@@ -80,7 +80,7 @@ def _make_config(cache_dir: str = "services/ai/data/cache") -> AIConfig:
             retry_backoff=0.0,
         ),
         first_validate=FirstValidateCriteriaConfig(pilot_region="Aceh"),
-        storage=StorageConfig(db_path=":memory:"),
+        storage=StorageConfig(),
         agy=AgyConfig(
             binary="agy",
             agent="osint-extractor",
@@ -437,7 +437,7 @@ class TestLocationInfoSchema(unittest.TestCase):
 class TestSecondValidateWorker(unittest.TestCase):
     def setUp(self) -> None:
         self.cfg = _make_config()
-        self.repo = ValidationRepository(db_path=":memory:")
+        self.repo = InMemoryValidationRepository()
         self.ch = MagicMock()
         self.method = SimpleNamespace(delivery_tag=77)
         self.props = MagicMock()

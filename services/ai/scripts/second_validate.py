@@ -43,7 +43,7 @@ def _get_defaults() -> tuple[AIConfig, ValidationRepository, OsintHarness, Decis
     if _DEFAULT_CONFIG is None:
         _DEFAULT_CONFIG = AIConfig.from_env()
     if _DEFAULT_REPO is None:
-        _DEFAULT_REPO = ValidationRepository(db_path=_DEFAULT_CONFIG.storage.db_path)
+        _DEFAULT_REPO = ValidationRepository.from_config(_DEFAULT_CONFIG.storage)
     if _DEFAULT_HARNESS is None:
         _DEFAULT_HARNESS = OsintHarness(config=_DEFAULT_CONFIG.agy)
     if _DEFAULT_CLIENT is None:
@@ -286,17 +286,23 @@ def callback(
     )
 
     if outcome.forwarded_payload is not None:
-        # ch.exchange_declare(
-        #     exchange=config.rabbitmq.core_exchange,
-        #     exchange_type="direct",
-        #     durable=True,
-        # )
-        # ch.basic_publish(
-        #     exchange=config.rabbitmq.core_exchange,
-        #     routing_key=config.rabbitmq.core_report_routing_key,
-        #     body=json.dumps(outcome.forwarded_payload),
-        # )
-        print(outcome.forwarded_payload)
+        ch.exchange_declare(
+            exchange=config.rabbitmq.core_exchange,
+            exchange_type="direct",
+            durable=True,
+        )
+        ch.basic_publish(
+            exchange=config.rabbitmq.core_exchange,
+            routing_key=config.rabbitmq.core_report_routing_key,
+            body=json.dumps(outcome.forwarded_payload),
+        )
+        logger.info(
+            "[second_validate] Published CoreReportPayload for url=%s decision=%s to %s/%s",
+            outcome.result.post_url if outcome.result else "unknown",
+            outcome.result.publishing_decision if outcome.result else "unknown",
+            config.rabbitmq.core_exchange,
+            config.rabbitmq.core_report_routing_key,
+        )
 
     if outcome.ack:
         ch.basic_ack(method.delivery_tag)

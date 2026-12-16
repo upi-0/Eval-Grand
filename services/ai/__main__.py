@@ -7,7 +7,11 @@ import pika
 from pika.exceptions import AMQPConnectionError
 
 from .config import AIConfig
-from .scripts import first_validate_callback, second_validate_callback
+from .scripts import (
+    audit_authority_message_callback,
+    first_validate_callback,
+    second_validate_callback,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -56,6 +60,11 @@ def main() -> None:
         {
             "name": "second_validate",
             "callback": second_validate_callback,
+            "auto_ack": False,
+        },
+        {
+            "name": cfg.rabbitmq.audit_authority_routing_key,
+            "callback": audit_authority_message_callback,
             "auto_ack": False,
         },
     ]

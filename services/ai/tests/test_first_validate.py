@@ -39,7 +39,7 @@ from services.ai.media import (
 )
 from services.ai.schemas import OsintExtractionResult, PostPayload, SecondValidateResult
 from services.ai.scripts.first_validate import callback as first_validate_callback
-from services.ai.storage import ValidationRepository
+from services.ai.storage import InMemoryValidationRepository
 from services.crawler.output import PostInformation
 
 
@@ -68,7 +68,7 @@ def _make_config(require_location: bool = False) -> AIConfig:
             min_location_context=0.5,
             require_location_in_caption=require_location,
         ),
-        storage=StorageConfig(db_path=":memory:", bob_max_retries=2, bob_retry_backoff=0.0),
+        storage=StorageConfig(bob_max_retries=2, bob_retry_backoff=0.0),
         agy=AgyConfig(binary="agy", model="gemini-pro", effort="medium", timeout_seconds=60),
     )
 
@@ -306,8 +306,8 @@ class TestMediaAndStorage(unittest.TestCase):
         passed_key = bob_instance.put.call_args.kwargs["key"]
         self.assertTrue(passed_key.endswith(".jpg"))
 
-    def test_sqlite_repository_crud(self) -> None:
-        repo = ValidationRepository(db_path=":memory:")
+    def test_in_memory_repository_crud(self) -> None:
+        repo = InMemoryValidationRepository()
         post = PostPayload(source="instagram", url="https://ig/p/1", caption="Jalan rusak")
         from services.ai.schemas import FirstValidateResult
 
@@ -340,7 +340,7 @@ class TestMediaAndStorage(unittest.TestCase):
 class TestFirstValidateRouter(unittest.TestCase):
     def setUp(self) -> None:
         self.cfg = _make_config()
-        self.repo = ValidationRepository(db_path=":memory:")
+        self.repo = InMemoryValidationRepository()
         self.ch = MagicMock()
         self.method = SimpleNamespace(delivery_tag=42)
         self.props = SimpleNamespace()

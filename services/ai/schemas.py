@@ -236,3 +236,37 @@ class CoreReportPayload(BaseModel):
     post: dict[str, Any]  # Crawler (PostInformation dict without duplicate validations)
     validations: ValidationsEnvelope  # Merged 2A + 2B validations
     osint: OsintMetadata  # Metadata (Model used, OSINT execution date, duration, counts)
+
+
+class AuditAuthorityMessageRequest(BaseModel):
+    """Async OPD response audit job published by `services/core` to `ai.audit_authority_message`."""
+
+    response_id: str
+    report_id: str
+    public_id: str
+    authority_id: str
+    authority_name: str
+    sensitivity_tier: Literal["public_service", "sensitive_legal", "needs_evidence"] = "public_service"
+    report_context: str = ""
+    message: str
+    proof_of_action_note: Optional[str] = None
+    proof_of_action_media_bob: Optional[str] = None
+    procedural_status: Optional[str] = None
+    registration_number: Optional[str] = None
+    requested_resolution: bool = False
+
+
+class AuditAuthorityMessageResult(BaseModel):
+    """Async OPD response audit result published by `services/ai` to `core.audit_authority_message`."""
+
+    response_id: str
+    report_id: str
+    authority_id: str
+    requested_resolution: bool = False
+    audit_status: Literal["completed", "failed"]
+    audit_is_substantive: Optional[bool] = None
+    audit_label: Optional[str] = None
+    audit_missing_elements: list[str] = Field(default_factory=list)
+    audit_explanation: Optional[str] = None
+    audit_model: Optional[str] = None
+    scores: dict[str, Any] = Field(default_factory=dict)
