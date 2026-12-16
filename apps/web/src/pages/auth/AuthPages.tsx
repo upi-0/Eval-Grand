@@ -194,7 +194,7 @@ export function NotFoundPage() {
         </p>
         <div style={{ display: 'flex', gap: 12, fontSize: 13, fontWeight: 600 }}>
           <Link to="/">Beranda (/)</Link>
-          <Link to="/p/jawa-barat">Pilot Jawa Barat (/p/jawa-barat)</Link>
+          <Link to="/r/kota-bandung">Pilot Kota Bandung (/r/kota-bandung)</Link>
         </div>
       </div>
     </div>

@@ -1,30 +1,31 @@
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router';
 import { NeedsEvidenceClusterCard } from '../../components/civic/NeedsEvidenceClusterCard';
+import { formatRegencyFromSlug } from '../../lib/slugs';
 import { projectPublicCase } from '../../lib/visibility';
 import { useCore } from '../../store/coreStore';
 
 export function NeedsEvidencePage() {
-  const { prov_name } = useParams();
+  const { regency } = useParams();
   const { state } = useCore();
 
   const items = useMemo(() => {
     return state.cases
       .filter((c) => {
         if (c.payload.validations.second.publishing_decision !== 'needs_more_evidence') return false;
-        if (prov_name && c.prov_slug !== prov_name) return false;
+        if (regency && c.regency_slug !== regency) return false;
         return true;
       })
       .map(projectPublicCase);
-  }, [state.cases, prov_name]);
+  }, [state.cases, regency]);
 
   return (
     <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
         <Link to="/">Beranda</Link>
-        {prov_name && (
+        {regency && (
           <>
-            {' '}<span>›</span> <Link to={`/p/${prov_name}`}>{prov_name.replace(/-/g, ' ')}</Link>
+            {' '}<span>›</span> <Link to={`/r/${regency}`}>{formatRegencyFromSlug(regency)}</Link>
           </>
         )}{' '}
         <span>›</span> <strong>Butuh Bukti Tambahan</strong>

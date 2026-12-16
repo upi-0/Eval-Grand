@@ -9,7 +9,7 @@ import { PriorityScoreMeter } from '../../components/civic/PriorityScoreMeter';
 import { PublicSLAClock } from '../../components/civic/PublicSLAClock';
 import { ReactionAuditCallout } from '../../components/civic/ReactionAuditCallout';
 import { auditOpdReaction } from '../../lib/reactionAudit';
-import { normalizeAuthoritySlug } from '../../lib/slugs';
+import { formatRegencyDisplayName, normalizeAuthoritySlug } from '../../lib/slugs';
 import { useCore } from '../../store/coreStore';
 
 export function OpdInboxPage() {
@@ -125,7 +125,9 @@ export function OpdInboxPage() {
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <div className="eg-mono" style={{ fontWeight: 700, fontSize: 12 }}>{c.report_id}</div>
                     <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                      {sec.location.kecamatan || sec.location.provinsi}
+                      {[sec.location.kecamatan, formatRegencyDisplayName(sec.location.regency, sec.location.type) || sec.location.provinsi]
+                        .filter(Boolean)
+                        .join(', ')}
                     </div>
                   </td>
                   <td style={{ maxWidth: 420 }}>
@@ -226,8 +228,8 @@ export function OpdCaseDossierPage() {
           <ArrowLeft size={14} strokeWidth={1.75} />
           Kembali ke Kotak Masuk OPD
         </Link>
-        <Link to={`/r/${record.report_id}`} style={{ fontSize: 12.5, fontWeight: 600 }}>
-          Lihat Thread Publik (/r/{record.report_id}) →
+        <Link to={`/reports/${record.report_id}`} style={{ fontSize: 12.5, fontWeight: 600 }}>
+          Lihat Thread Publik (/reports/{record.report_id}) →
         </Link>
       </div>
 
@@ -240,7 +242,10 @@ export function OpdCaseDossierPage() {
           </div>
 
           <h1 style={{ fontSize: 19, fontWeight: 800 }}>
-            {sec.location.jalan || sec.location.kecamatan} — {sec.location.provinsi}
+            {sec.location.jalan || sec.location.kecamatan} —{' '}
+            {[formatRegencyDisplayName(sec.location.regency, sec.location.type), sec.location.provinsi]
+              .filter(Boolean)
+              .join(', ')}
           </h1>
 
           <div className="eg-prose" style={{ fontSize: 14 }}>

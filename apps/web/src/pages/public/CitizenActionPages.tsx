@@ -32,7 +32,7 @@ export function CitizenActionPage({ mode }: ActionFormProps) {
         : 'Tambah Bukti Lapangan';
 
   const backHref =
-    mode === 'needs_evidence_contribute' ? '/needs-evidence' : `/r/${targetId}`;
+    mode === 'needs_evidence_contribute' ? '/needs-evidence' : `/reports/${targetId}`;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

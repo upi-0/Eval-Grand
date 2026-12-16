@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ConfidenceLevel = Literal["low", "medium", "high"]
+RegencyType = Literal["KOTA", "KABUPATEN"]
 
 IncidentCategory = Literal[
     "Bencana Alam",
@@ -98,14 +100,63 @@ class FirstValidateResult(BaseModel):
     raw_answers: dict[str, Any] = Field(default_factory=dict)  # Decision (raw API response)
 
 
+_KOTA_PREFIX_RE = re.compile(r"^(?:kota\s+administrasi|kota)\s+", re.IGNORECASE)
+_KABUPATEN_PREFIX_RE = re.compile(
+    r"^(?:kabupaten\s+administrasi|kabupaten|kab\.?)\s+", re.IGNORECASE
+)
+
+
 class LocationInfo(BaseModel):
     """Verified Indonesian location hierarchy extracted by OSINT Harness."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kecamatan: str = ""  # Harness (verified kecamatan without prefix, or "")
     provinsi: str = ""  # Harness (verified provinsi without prefix, or "")
+    regency: str = ""  # Harness (verified Kabupaten/Kota bare name without prefix, or "")
+    type: Optional[RegencyType] = None  # Harness (KOTA | KABUPATEN, or None when unconfirmed)
+    kecamatan: str = ""  # Harness (verified kecamatan without prefix, or "")
     jalan: str = ""  # Harness (verified road name/corridor, or "")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_regency_and_type(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+
+        out = dict(data)
+        raw_regency = out.get("regency")
+        raw_type = out.get("type")
+
+        inferred_type: Optional[str] = None
+        if isinstance(raw_regency, str):
+            cleaned = raw_regency.strip()
+            if _KOTA_PREFIX_RE.match(cleaned):
+                inferred_type = "KOTA"
+                cleaned = _KOTA_PREFIX_RE.sub("", cleaned).strip()
+            elif _KABUPATEN_PREFIX_RE.match(cleaned):
+                inferred_type = "KABUPATEN"
+                cleaned = _KABUPATEN_PREFIX_RE.sub("", cleaned).strip()
+            out["regency"] = cleaned
+
+        if isinstance(raw_type, str):
+            upper_type = raw_type.strip().upper()
+            if not upper_type:
+                out["type"] = inferred_type
+            elif upper_type in {"KOTA", "KABUPATEN"}:
+                out["type"] = upper_type
+            elif upper_type in {"KAB", "KAB."}:
+                out["type"] = "KABUPATEN"
+            else:
+                out["type"] = raw_type.strip()
+        elif raw_type is None and inferred_type is not None:
+            out["type"] = inferred_type
+
+        if not (out.get("regency") or "").strip():
+            out["regency"] = ""
+            if out.get("type") in {None, "", "KOTA", "KABUPATEN"}:
+                out["type"] = None
+
+        return out
 
 
 class AuthorityInfo(BaseModel):

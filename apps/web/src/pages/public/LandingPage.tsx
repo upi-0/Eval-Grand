@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { ArrowRight, MapPin, Search, ShieldCheck } from 'lucide-react';
 import { CategoryPill } from '../../components/civic/CategoryPill';
 import { CivicReportCard } from '../../components/civic/CivicReportCard';
+import { formatRegencyDisplayName } from '../../lib/slugs';
 import { projectPublicCase } from '../../lib/visibility';
 import { useCore } from '../../store/coreStore';
 import type { IncidentCategory } from '../../types/core';
@@ -30,20 +31,28 @@ export function LandingPage() {
       .sort((a, b) => b.priority_score - a.priority_score);
   }, [state.cases]);
 
-  const provinces = useMemo(() => {
-    const map = new Map<string, { slug: string; name: string; count: number; overdue: number }>();
+  const regencies = useMemo(() => {
+    const map = new Map<string, { slug: string; name: string; provinsi: string; count: number; overdue: number }>();
     for (const c of publishedCases) {
-      const name = c.location.provinsi || 'Jawa Barat';
-      if (!map.has(c.prov_slug)) {
-        map.set(c.prov_slug, { slug: c.prov_slug, name, count: 0, overdue: 0 });
+      if (!c.regency_slug || c.regency_slug === 'lainnya') continue;
+      const name = formatRegencyDisplayName(c.location.regency, c.location.type);
+      if (!name) continue;
+      if (!map.has(c.regency_slug)) {
+        map.set(c.regency_slug, {
+          slug: c.regency_slug,
+          name,
+          provinsi: c.location.provinsi || '',
+          count: 0,
+          overdue: 0,
+        });
       }
-      const entry = map.get(c.prov_slug)!;
+      const entry = map.get(c.regency_slug)!;
       entry.count += 1;
       if (c.sla_status === 'overdue' || c.sla_status === 'disputed') entry.overdue += 1;
     }
     return Array.from(map.values()).sort((a, b) => {
-      if (a.slug === 'jawa-barat') return -1;
-      if (b.slug === 'jawa-barat') return 1;
+      if (a.slug === 'kota-bandung') return -1;
+      if (b.slug === 'kota-bandung') return 1;
       return b.count - a.count;
     });
   }, [publishedCases]);
@@ -54,7 +63,8 @@ export function LandingPage() {
         return false;
       }
       if (q) {
-        const hay = `${item.context} ${item.location.provinsi} ${item.location.kecamatan} ${item.location.jalan}`.toLowerCase();
+        const regencyName = formatRegencyDisplayName(item.location.regency, item.location.type);
+        const hay = `${item.context} ${regencyName} ${item.location.provinsi} ${item.location.kecamatan} ${item.location.jalan}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -135,7 +145,7 @@ export function LandingPage() {
                   else next.delete('q');
                   setSearchParams(next);
                 }}
-                placeholder="Cari laporan berdasarkan jalan, kecamatan, atau ringkasan kejadian..."
+                placeholder="Cari laporan berdasarkan jalan, kecamatan, kota/kabupaten, atau ringkasan kejadian..."
                 style={{ paddingLeft: 36 }}
                 aria-label="Cari laporan publik"
               />
@@ -143,21 +153,21 @@ export function LandingPage() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-secondary)' }}>
-                Wilayah Pilot Aktif
+                Wilayah Kabupaten / Kota Aktif
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {provinces.map((prov) => (
+                {regencies.map((reg) => (
                   <Link
-                    key={prov.slug}
-                    to={`/p/${prov.slug}`}
+                    key={reg.slug}
+                    to={`/r/${reg.slug}`}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 7,
                       padding: '6px 10px',
                       borderRadius: 'var(--radius-inner)',
-                      border: `1px solid ${prov.slug === 'jawa-barat' ? 'var(--color-accent)' : 'var(--color-border)'}`,
-                      background: prov.slug === 'jawa-barat' ? 'var(--color-accent-muted)' : 'transparent',
+                      border: `1px solid ${reg.slug === 'kota-bandung' ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                      background: reg.slug === 'kota-bandung' ? 'var(--color-accent-muted)' : 'transparent',
                       color: 'var(--color-text-primary)',
                       fontSize: 13,
                       fontWeight: 600,
@@ -165,8 +175,8 @@ export function LandingPage() {
                     }}
                   >
                     <MapPin size={13} strokeWidth={1.75} />
-                    <span>{prov.name}</span>
-                    {prov.slug === 'jawa-barat' && (
+                    <span>{reg.name}</span>
+                    {reg.slug === 'kota-bandung' && (
                       <span
                         className="eg-mono"
                         style={{
@@ -181,7 +191,7 @@ export function LandingPage() {
                       </span>
                     )}
                     <span className="eg-mono" style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                      ({prov.count})
+                      ({reg.count})
                     </span>
                   </Link>
                 ))}
@@ -280,10 +290,10 @@ export function LandingPage() {
             </div>
           </div>
           <Link
-            to="/p/jawa-barat"
+            to="/r/kota-bandung"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, fontSize: 13 }}
           >
-            Buka Hub Jawa Barat <ArrowRight size={14} strokeWidth={1.75} />
+            Buka Hub Kota Bandung <ArrowRight size={14} strokeWidth={1.75} />
           </Link>
         </div>
 

@@ -88,8 +88,10 @@
         "second": {
           "date": "2026-12-14",
           "location": {
-            "kecamatan": "Cinambo",
             "provinsi": "Jawa Barat",
+            "regency": "Bandung",
+            "type": "KOTA",
+            "kecamatan": "Cinambo",
             "jalan": "Jalan Rumah Sakit"
           },
           "authorities": [
@@ -338,7 +340,9 @@
           "location": {
             "kecamatan": "Jaten",
             "provinsi": "Jawa Tengah",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Karanganyar",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -566,7 +570,9 @@
           "location": {
             "kecamatan": "Cimahi Tengah",
             "provinsi": "Jawa Barat",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Cimahi",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -722,7 +728,9 @@
           "location": {
             "kecamatan": "",
             "provinsi": "Banten",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Tangerang",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -872,7 +880,9 @@
           "location": {
             "kecamatan": "",
             "provinsi": "",
-            "jalan": ""
+            "jalan": "",
+            "regency": "",
+            "type": null
           },
           "authorities": [
             {
@@ -1008,7 +1018,9 @@
           "location": {
             "kecamatan": "",
             "provinsi": "",
-            "jalan": ""
+            "jalan": "",
+            "regency": "",
+            "type": null
           },
           "authorities": [
             {
@@ -1134,7 +1146,9 @@
           "location": {
             "kecamatan": "",
             "provinsi": "",
-            "jalan": ""
+            "jalan": "",
+            "regency": "",
+            "type": null
           },
           "authorities": [],
           "context": "Unggahan media sosial berupa konten tutorial pembuatan palang air penahan banjir ringan hingga sedang yang disertai ajakan untuk menyukai dan menyimpan unggahan. Konten ini bersifat edukatif/promosional dan bukan merupakan laporan kejadian bencana atau pengaduan masyarakat terkait insiden banjir tertentu, serta tidak memuat informasi tanggal maupun lokasi kejadian.",
@@ -1351,7 +1365,9 @@
           "location": {
             "kecamatan": "",
             "provinsi": "",
-            "jalan": ""
+            "jalan": "",
+            "regency": "",
+            "type": null
           },
           "authorities": [
             {
@@ -1584,7 +1600,9 @@
           "location": {
             "kecamatan": "Jambe",
             "provinsi": "Banten",
-            "jalan": "Jalan Sarwani"
+            "jalan": "Jalan Sarwani",
+            "regency": "Tangerang",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -1848,7 +1866,9 @@
           "location": {
             "kecamatan": "Cipondoh",
             "provinsi": "Banten",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Tangerang",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -2109,7 +2129,9 @@
           "location": {
             "kecamatan": "Bandung Kulon",
             "provinsi": "Jawa Barat",
-            "jalan": "Jalan Batu Rengat"
+            "jalan": "Jalan Batu Rengat",
+            "regency": "Bandung",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -2365,7 +2387,9 @@
           "location": {
             "kecamatan": "",
             "provinsi": "Jawa Barat",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Bandung",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -2611,7 +2635,9 @@
           "location": {
             "kecamatan": "Ciracas",
             "provinsi": "DKI Jakarta",
-            "jalan": "Jalan Rawa Bambon"
+            "jalan": "Jalan Rawa Bambon",
+            "regency": "Jakarta Timur",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -2827,7 +2853,9 @@
           "location": {
             "kecamatan": "Tigaraksa",
             "provinsi": "Banten",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Tangerang",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -2974,7 +3002,9 @@
           "location": {
             "kecamatan": "Cileunyi",
             "provinsi": "Jawa Barat",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Bandung",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -3245,7 +3275,9 @@
           "location": {
             "kecamatan": "Tanah Sareal",
             "provinsi": "Jawa Barat",
-            "jalan": "Jalan Ahmad Yani"
+            "jalan": "Jalan Ahmad Yani",
+            "regency": "Bogor",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -3495,7 +3527,9 @@
           "location": {
             "kecamatan": "Cileunyi",
             "provinsi": "Jawa Barat",
-            "jalan": "Jalan Raya Cinunuk"
+            "jalan": "Jalan Raya Cinunuk",
+            "regency": "Bandung",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -3745,7 +3779,9 @@
           "location": {
             "kecamatan": "Bogor Timur",
             "provinsi": "Jawa Barat",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Bogor",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -3984,7 +4020,9 @@
           "location": {
             "kecamatan": "Jambe",
             "provinsi": "Banten",
-            "jalan": "Jl. Sarwani"
+            "jalan": "Jl. Sarwani",
+            "regency": "Tangerang",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -4249,7 +4287,9 @@
           "location": {
             "kecamatan": "Klapanunggal",
             "provinsi": "Jawa Barat",
-            "jalan": "Jalan Seman Kujan"
+            "jalan": "Jalan Seman Kujan",
+            "regency": "Bogor",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -4490,7 +4530,9 @@
           "location": {
             "kecamatan": "Cimahi Utara",
             "provinsi": "Jawa Barat",
-            "jalan": "Jalan Anggaraja"
+            "jalan": "Jalan Anggaraja",
+            "regency": "Cimahi",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -4748,7 +4790,9 @@
           "location": {
             "kecamatan": "Cimahi Tengah",
             "provinsi": "Jawa Barat",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Cimahi",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -5001,7 +5045,9 @@
           "location": {
             "kecamatan": "Jagakarsa",
             "provinsi": "DKI Jakarta",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Jakarta Selatan",
+            "type": "KOTA"
           },
           "authorities": [
             {
@@ -5144,7 +5190,9 @@
           "location": {
             "kecamatan": "",
             "provinsi": "Jawa Barat",
-            "jalan": ""
+            "jalan": "",
+            "regency": "Garut",
+            "type": "KABUPATEN"
           },
           "authorities": [
             {
@@ -5265,8 +5313,10 @@
         "second": {
           "date": "2026-12-14",
           "location": {
-            "kecamatan": "Cicendo",
             "provinsi": "Jawa Barat",
+            "regency": "Bandung",
+            "type": "KOTA",
+            "kecamatan": "Cicendo",
             "jalan": "Jalan Pajajaran"
           },
           "authorities": [
@@ -5381,8 +5431,10 @@
         "second": {
           "date": "2026-12-12",
           "location": {
-            "kecamatan": "Gedebage",
             "provinsi": "Jawa Barat",
+            "regency": "Bandung",
+            "type": "KOTA",
+            "kecamatan": "Gedebage",
             "jalan": "Jalan Soekarno-Hatta"
           },
           "authorities": [
@@ -5497,8 +5549,10 @@
         "second": {
           "date": "2026-12-11",
           "location": {
-            "kecamatan": "Sukajadi",
             "provinsi": "Jawa Barat",
+            "regency": "Bandung",
+            "type": "KOTA",
+            "kecamatan": "Sukajadi",
             "jalan": "Jalan Surya Sumantri"
           },
           "authorities": [
@@ -5606,8 +5660,10 @@
         "second": {
           "date": "2026-12-13",
           "location": {
-            "kecamatan": "Coblong",
             "provinsi": "Jawa Barat",
+            "regency": "Bandung",
+            "type": "KOTA",
+            "kecamatan": "Coblong",
             "jalan": "Jalan Ir. H. Juanda"
           },
           "authorities": [
@@ -5731,8 +5787,10 @@
         "second": {
           "date": "2026-12-15",
           "location": {
-            "kecamatan": "Regol",
             "provinsi": "Jawa Barat",
+            "regency": "Bandung",
+            "type": "KOTA",
+            "kecamatan": "Regol",
             "jalan": "Jalan Moch. Toha"
           },
           "authorities": [

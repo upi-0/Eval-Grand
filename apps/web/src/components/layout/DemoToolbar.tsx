@@ -58,6 +58,8 @@ const SAMPLE_INGEST_JSON = JSON.stringify(
         date: '2026-12-15',
         location: {
           provinsi: 'Jawa Barat',
+          regency: 'Bandung',
+          type: 'KOTA',
           kecamatan: 'Buahbatu',
           jalan: 'Jalan Buah Batu',
         },

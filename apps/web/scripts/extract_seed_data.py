@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from PIL import Image, ImageDraw
 
@@ -22,6 +23,66 @@ DEMO_MEDIA_DIR = WEB_ROOT / "public/demo-media"
 OUT_JSON_PATH = WEB_ROOT / "src/data/seed-payloads.json"
 
 TARGET_PROVINCES = {"Jawa Barat", "Banten", "DKI Jakarta", "Jawa Tengah"}
+
+_REGENCY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bKota\s+Administrasi\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)", re.I), "KOTA"),
+    (re.compile(r"\bKabupaten\s+Administrasi\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)", re.I), "KABUPATEN"),
+    (re.compile(r"\bKabupaten\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)", re.I), "KABUPATEN"),
+    (re.compile(r"\bKota\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)", re.I), "KOTA"),
+]
+
+_STOP_WORDS = {"jawa", "barat", "tengah", "timur", "banten", "dki", "provinsi", "dan", "yang", "pada", "di"}
+
+
+def _clean_candidate_regency(raw: str) -> str:
+    tokens = raw.strip().split()
+    if len(tokens) >= 2 and tokens[1].lower() in _STOP_WORDS:
+        # Keep cardinal directions for Jakarta Timur / Selatan / Barat / Utara / Pusat, etc.
+        if tokens[0].lower() != "jakarta":
+            tokens = [tokens[0]]
+    return " ".join(tokens).strip(" ,.;:()")
+
+
+def _ensure_regency_fields(payload: dict[str, Any]) -> None:
+    """Ensure legacy SQLite payloads have `location.regency` (bare name) and `location.type`."""
+    sec = payload.get("validations", {}).get("second")
+    if not isinstance(sec, dict):
+        return
+    loc = sec.get("location")
+    if not isinstance(loc, dict):
+        return
+
+    existing_reg = (loc.get("regency") or "").strip()
+    existing_type = loc.get("type")
+    if existing_reg and existing_type in {"KOTA", "KABUPATEN"}:
+        loc["regency"] = existing_reg
+        loc["type"] = existing_type
+        return
+
+    # Infer from authorities[].name first (most authoritative), then context
+    search_corpus: list[str] = []
+    for auth in sec.get("authorities") or []:
+        if isinstance(auth, dict) and auth.get("name"):
+            search_corpus.append(str(auth["name"]))
+    if sec.get("context"):
+        search_corpus.append(str(sec["context"]))
+
+    inferred_reg = ""
+    inferred_type: Optional[str] = None
+    for text in search_corpus:
+        for pat, rtype in _REGENCY_PATTERNS:
+            m = pat.search(text)
+            if m:
+                cand = _clean_candidate_regency(m.group(1))
+                if cand:
+                    inferred_reg = cand
+                    inferred_type = rtype
+                    break
+        if inferred_reg:
+            break
+
+    loc["regency"] = inferred_reg
+    loc["type"] = inferred_type if inferred_reg else None
 
 
 def _slug_id(url: str, idx: int) -> str:
@@ -187,8 +248,10 @@ def _build_synthetic_cases() -> list[dict[str, Any]]:
                     "second": {
                         "date": "2026-12-14",
                         "location": {
-                            "kecamatan": "Cicendo",
                             "provinsi": "Jawa Barat",
+                            "regency": "Bandung",
+                            "type": "KOTA",
+                            "kecamatan": "Cicendo",
                             "jalan": "Jalan Pajajaran",
                         },
                         "authorities": [
@@ -293,8 +356,10 @@ def _build_synthetic_cases() -> list[dict[str, Any]]:
                     "second": {
                         "date": "2026-12-12",
                         "location": {
-                            "kecamatan": "Gedebage",
                             "provinsi": "Jawa Barat",
+                            "regency": "Bandung",
+                            "type": "KOTA",
+                            "kecamatan": "Gedebage",
                             "jalan": "Jalan Soekarno-Hatta",
                         },
                         "authorities": [
@@ -399,8 +464,10 @@ def _build_synthetic_cases() -> list[dict[str, Any]]:
                     "second": {
                         "date": "2026-12-11",
                         "location": {
-                            "kecamatan": "Sukajadi",
                             "provinsi": "Jawa Barat",
+                            "regency": "Bandung",
+                            "type": "KOTA",
+                            "kecamatan": "Sukajadi",
                             "jalan": "Jalan Surya Sumantri",
                         },
                         "authorities": [
@@ -498,8 +565,10 @@ def _build_synthetic_cases() -> list[dict[str, Any]]:
                     "second": {
                         "date": "2026-12-13",
                         "location": {
-                            "kecamatan": "Coblong",
                             "provinsi": "Jawa Barat",
+                            "regency": "Bandung",
+                            "type": "KOTA",
+                            "kecamatan": "Coblong",
                             "jalan": "Jalan Ir. H. Juanda",
                         },
                         "authorities": [
@@ -613,8 +682,10 @@ def _build_synthetic_cases() -> list[dict[str, Any]]:
                     "second": {
                         "date": "2026-12-15",
                         "location": {
-                            "kecamatan": "Regol",
                             "provinsi": "Jawa Barat",
+                            "regency": "Bandung",
+                            "type": "KOTA",
+                            "kecamatan": "Regol",
                             "jalan": "Jalan Moch. Toha",
                         },
                         "authorities": [
@@ -676,6 +747,7 @@ def main() -> None:
     # 1. Canonical walkthrough item from core_input.json -> rep_01jfk9x2
     if CORE_INPUT_PATH.exists():
         core_payload = json.loads(CORE_INPUT_PATH.read_text(encoding="utf-8"))
+        _ensure_regency_fields(core_payload)
         url = core_payload["post"]["url"]
         seen_urls.add(url)
         records.append(
@@ -718,6 +790,7 @@ def main() -> None:
                 break
             buckets[key] = buckets.get(key, 0) + 1
             seen_urls.add(url)
+            _ensure_regency_fields(payload)
             rid = _slug_id(url, len(records))
             records.append(
                 {

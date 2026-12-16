@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router';
 import { Button } from '@astryxdesign/core/Button';
 import { FileQuestion, MapPin } from 'lucide-react';
+import { formatRegencyDisplayName } from '../../lib/slugs';
 import type { PublicCaseProjection } from '../../lib/visibility';
 import { CategoryPill } from './CategoryPill';
 
@@ -22,7 +23,9 @@ export function NeedsEvidenceClusterCard({ item }: { item: PublicCaseProjection 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
           <MapPin size={14} strokeWidth={1.75} />
           <strong style={{ color: 'var(--color-text-primary)' }}>
-            {item.location.provinsi || 'Lokasi Belum Terkonfirmasi'}
+            {formatRegencyDisplayName(item.location.regency, item.location.type) ||
+              item.location.provinsi ||
+              'Lokasi Belum Terkonfirmasi'}
           </strong>
           {item.location.kecamatan && <span>› {item.location.kecamatan}</span>}
         </div>

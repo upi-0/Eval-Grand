@@ -5,8 +5,9 @@ import { ArrowLeft, CheckCircle2, Eye, ShieldAlert } from 'lucide-react';
 import { CategoryPill } from '../../components/civic/CategoryPill';
 import { EvidenceGallery } from '../../components/civic/EvidenceGallery';
 import { PriorityScoreMeter } from '../../components/civic/PriorityScoreMeter';
+import { formatRegencyDisplayName } from '../../lib/slugs';
 import { useCore } from '../../store/coreStore';
-import type { SensitivityTier } from '../../types/core';
+import type { RegencyType, SensitivityTier } from '../../types/core';
 
 export function VerifierQueuePage() {
   const { state } = useCore();
@@ -64,7 +65,7 @@ export function VerifierQueuePage() {
                   <td>
                     <div className="eg-mono" style={{ fontWeight: 700, fontSize: 12 }}>{c.report_id}</div>
                     <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                      {sec.location.provinsi || '—'} · {sec.location.kecamatan || '—'}
+                      {formatRegencyDisplayName(sec.location.regency, sec.location.type) || sec.location.provinsi || '—'} · {sec.location.kecamatan || '—'}
                     </div>
                   </td>
                   <td>
@@ -121,6 +122,8 @@ export function VerifierReviewPage() {
 
   const [editedContext, setEditedContext] = useState(sec?.context || '');
   const [provinsi, setProvinsi] = useState(sec?.location.provinsi || '');
+  const [regency, setRegency] = useState(sec?.location.regency || '');
+  const [regencyType, setRegencyType] = useState<RegencyType | ''>(sec?.location.type || '');
   const [kecamatan, setKecamatan] = useState(sec?.location.kecamatan || '');
   const [jalan, setJalan] = useState(sec?.location.jalan || '');
   const [tier, setTier] = useState<SensitivityTier>(sec?.sensitivity_tier || 'public_service');
@@ -144,7 +147,13 @@ export function VerifierReviewPage() {
       decision,
       auditReason,
       editedContext,
-      editedLocation: { provinsi, kecamatan, jalan },
+      editedLocation: {
+        provinsi,
+        regency,
+        type: regencyType ? regencyType : null,
+        kecamatan,
+        jalan,
+      },
       editedSensitivityTier: tier,
     });
     if (!res.ok) {
@@ -217,9 +226,33 @@ export function VerifierReviewPage() {
             />
           </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600 }}>Tipe Wilayah (KOTA / KABUPATEN)</label>
+              <select
+                className="eg-select"
+                value={regencyType}
+                onChange={(e) => setRegencyType(e.target.value as RegencyType | '')}
+              >
+                <option value="">— Belum Terkonfirmasi —</option>
+                <option value="KOTA">KOTA</option>
+                <option value="KABUPATEN">KABUPATEN</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600 }}>Nama Kota / Kabupaten (tanpa awalan)</label>
+              <input
+                className="eg-input"
+                value={regency}
+                onChange={(e) => setRegency(e.target.value)}
+                placeholder="Contoh: Bandung"
+              />
+            </div>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>Provinsi</label>
+              <label style={{ fontSize: 12, fontWeight: 600 }}>Provinsi (Metadata)</label>
               <input className="eg-input" value={provinsi} onChange={(e) => setProvinsi(e.target.value)} />
             </div>
             <div>
@@ -338,7 +371,7 @@ export function VerifierContributionsPage() {
                   >
                     {c.type === 'dispute' ? 'SANGGAH PENYELESAIAN' : 'TAMBAH BUKTI'}
                   </span>
-                  <Link to={`/r/${c.report_id}`} className="eg-mono" style={{ fontSize: 12, fontWeight: 600 }}>
+                  <Link to={`/reports/${c.report_id}`} className="eg-mono" style={{ fontSize: 12, fontWeight: 600 }}>
                     {c.report_id}
                   </Link>
                 </div>

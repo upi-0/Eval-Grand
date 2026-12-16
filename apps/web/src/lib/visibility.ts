@@ -2,7 +2,7 @@ import type { CoreCaseRecord, UserRole } from '../types/core';
 
 export interface PublicCaseProjection {
   report_id: string;
-  prov_slug: string;
+  regency_slug: string;
   kecamatan_slug: string;
   frame_media_urls: string[];
   date: string;
@@ -42,7 +42,7 @@ export function projectPublicCase(record: CoreCaseRecord): PublicCaseProjection 
   const second = record.payload.validations.second;
   return {
     report_id: record.report_id,
-    prov_slug: record.prov_slug,
+    regency_slug: record.regency_slug,
     kecamatan_slug: record.kecamatan_slug,
     frame_media_urls: record.frame_media_urls,
     date: second.date,

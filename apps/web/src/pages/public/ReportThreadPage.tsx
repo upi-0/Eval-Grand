@@ -9,7 +9,7 @@ import { PIIRedactedText } from '../../components/civic/PIIRedactedText';
 import { PriorityScoreMeter } from '../../components/civic/PriorityScoreMeter';
 import { PublicSLAClock } from '../../components/civic/PublicSLAClock';
 import { ReactionAuditCallout } from '../../components/civic/ReactionAuditCallout';
-import { normalizeAuthoritySlug } from '../../lib/slugs';
+import { formatRegencyDisplayName, formatRegencyFromSlug, normalizeAuthoritySlug } from '../../lib/slugs';
 import { projectPublicCase } from '../../lib/visibility';
 import { useCore } from '../../store/coreStore';
 
@@ -48,7 +48,17 @@ export function ReportThreadPage() {
   const isSensitive = item.sensitivity_tier === 'sensitive_legal';
   const latestProcedural = item.official_responses.find((r) => r.procedural_status || r.registration_number);
 
-  const locationText = [item.location.jalan, item.location.kecamatan, item.location.provinsi]
+  const regencyLabel =
+    formatRegencyDisplayName(item.location.regency, item.location.type) ||
+    formatRegencyFromSlug(item.regency_slug);
+  const hasRegencyRoute = Boolean(item.regency_slug && item.regency_slug !== 'lainnya');
+
+  const locationText = [
+    item.location.jalan,
+    item.location.kecamatan,
+    formatRegencyDisplayName(item.location.regency, item.location.type),
+    item.location.provinsi,
+  ]
     .filter(Boolean)
     .join(', ');
 
@@ -68,12 +78,16 @@ export function ReportThreadPage() {
           }}
         >
           <Link to="/">Beranda</Link>
-          <span>›</span>
-          <Link to={`/p/${item.prov_slug}`}>{item.location.provinsi || 'Jawa Barat'}</Link>
-          {item.location.kecamatan && (
+          {hasRegencyRoute && (
             <>
               <span>›</span>
-              <Link to={`/p/${item.prov_slug}/${item.kecamatan_slug}`}>{item.location.kecamatan}</Link>
+              <Link to={`/r/${item.regency_slug}`}>{regencyLabel}</Link>
+              {item.location.kecamatan && (
+                <>
+                  <span>›</span>
+                  <Link to={`/r/${item.regency_slug}/${item.kecamatan_slug}`}>{item.location.kecamatan}</Link>
+                </>
+              )}
             </>
           )}
           <span>›</span>
@@ -147,8 +161,8 @@ export function ReportThreadPage() {
               }}
             >
               {item.location.jalan
-                ? `${item.category[0]} — ${item.location.jalan}, ${item.location.kecamatan}`
-                : `${item.category[0]} — Kecamatan ${item.location.kecamatan}, ${item.location.provinsi}`}
+                ? `${item.category[0]} — ${item.location.jalan}, ${item.location.kecamatan || regencyLabel}`
+                : `${item.category[0]} — ${item.location.kecamatan ? `Kecamatan ${item.location.kecamatan}, ` : ''}${regencyLabel}`}
             </h1>
 
             {/* Flush Top/Bottom 1px Metadata Strip */}

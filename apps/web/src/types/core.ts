@@ -1,4 +1,5 @@
 export type ConfidenceLevel = 'low' | 'medium' | 'high';
+export type RegencyType = 'KOTA' | 'KABUPATEN';
 
 export type IncidentCategory =
   | 'Bencana Alam'
@@ -81,8 +82,10 @@ export interface FirstValidationSummary {
 }
 
 export interface LocationInfo {
-  kecamatan: string;
   provinsi: string;
+  regency: string;
+  type: RegencyType | null;
+  kecamatan: string;
   jalan: string;
 }
 
@@ -193,15 +196,15 @@ export interface AuditLogEntry {
     | 'CONTRIBUTION_REJECTED'
     | 'SLA_REOPENED_DISPUTE';
   report_id: string;
-  prov_slug: string;
-  prov_name: string;
+  regency_slug: string;
+  regency_name: string;
   reason: string;
   internal_only?: boolean;
 }
 
 export interface CoreCaseRecord {
   report_id: string;
-  prov_slug: string;
+  regency_slug: string;
   kecamatan_slug: string;
   frame_media_urls: string[];
   payload: CoreReportPayload;

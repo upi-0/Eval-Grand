@@ -286,16 +286,17 @@ def callback(
     )
 
     if outcome.forwarded_payload is not None:
-        ch.exchange_declare(
-            exchange=config.rabbitmq.core_exchange,
-            exchange_type="direct",
-            durable=True,
-        )
-        ch.basic_publish(
-            exchange=config.rabbitmq.core_exchange,
-            routing_key=config.rabbitmq.core_report_routing_key,
-            body=json.dumps(outcome.forwarded_payload),
-        )
+        # ch.exchange_declare(
+        #     exchange=config.rabbitmq.core_exchange,
+        #     exchange_type="direct",
+        #     durable=True,
+        # )
+        # ch.basic_publish(
+        #     exchange=config.rabbitmq.core_exchange,
+        #     routing_key=config.rabbitmq.core_report_routing_key,
+        #     body=json.dumps(outcome.forwarded_payload),
+        # )
+        print(outcome.forwarded_payload)
 
     if outcome.ack:
         ch.basic_ack(method.delivery_tag)

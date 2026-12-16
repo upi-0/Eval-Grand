@@ -49,7 +49,7 @@ export function PublicShell() {
               <BrandLogo inverted={isDark} height={28} />
             </Link>
             <nav aria-label="Navigasi Publik" style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-              <NavLink to="/p/jawa-barat" style={navLinkStyle}>
+              <NavLink to="/r/kota-bandung" style={navLinkStyle}>
                 Wilayah Pilot
               </NavLink>
               <NavLink to="/needs-evidence" style={navLinkStyle}>

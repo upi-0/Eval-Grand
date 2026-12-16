@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { CivicReportCard } from '../../components/civic/CivicReportCard';
+import { formatRegencyDisplayName, formatRegencyFromSlug } from '../../lib/slugs';
 import { projectPublicCase } from '../../lib/visibility';
 import { useCore } from '../../store/coreStore';
 
 export function KecamatanFeedPage() {
-  const { prov_name = 'jawa-barat', kecamatan_name = 'cinambo' } = useParams();
+  const { regency = 'kota-bandung', kecamatan_name = 'cinambo' } = useParams();
   const { state } = useCore();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedJalan = searchParams.get('jalan') || '';
@@ -14,16 +15,20 @@ export function KecamatanFeedPage() {
     return state.cases
       .filter(
         (c) =>
-          c.prov_slug === prov_name &&
+          c.regency_slug === regency &&
           c.kecamatan_slug === kecamatan_name &&
           c.payload.validations.second.publishing_decision === 'auto_publish',
       )
       .map(projectPublicCase)
       .sort((a, b) => b.priority_score - a.priority_score);
-  }, [state.cases, prov_name, kecamatan_name]);
+  }, [state.cases, regency, kecamatan_name]);
 
-  const provName = kecCases[0]?.location.provinsi || prov_name.replace(/-/g, ' ');
-  const kecName = kecCases[0]?.location.kecamatan || kecamatan_name.replace(/-/g, ' ');
+  const firstLoc = kecCases[0]?.location;
+  const regencyName =
+    formatRegencyDisplayName(firstLoc?.regency, firstLoc?.type) ||
+    formatRegencyFromSlug(regency);
+  const provName = firstLoc?.provinsi || '';
+  const kecName = firstLoc?.kecamatan || kecamatan_name.replace(/-/g, ' ');
 
   const roads = useMemo(() => {
     const set = new Set<string>();
@@ -42,13 +47,13 @@ export function KecamatanFeedPage() {
     <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
         <Link to="/">Beranda</Link> <span>›</span>{' '}
-        <Link to={`/p/${prov_name}`}>{provName}</Link> <span>›</span> <strong>Kecamatan {kecName}</strong>
+        <Link to={`/r/${regency}`}>{regencyName}</Link> <span>›</span> <strong>Kecamatan {kecName}</strong>
       </nav>
 
       <div>
         <h1 style={{ fontSize: 24, fontWeight: 800 }}>Laporan Kecamatan {kecName}</h1>
         <div style={{ fontSize: 13.5, color: 'var(--color-text-secondary)', marginTop: 4 }}>
-          Koridor jalan dan insiden tervalidasi di wilayah Kecamatan {kecName}, {provName}.
+          Koridor jalan dan insiden tervalidasi di wilayah Kecamatan {kecName}, {[regencyName, provName].filter(Boolean).join(', ')}.
         </div>
       </div>
 
@@ -95,7 +100,7 @@ export function KecamatanFeedPage() {
             color: 'var(--color-text-secondary)',
           }}
         >
-          Belum ada laporan terbit di Kecamatan {kecName}. <Link to={`/p/${prov_name}`}>Kembali ke {provName}</Link>
+          Belum ada laporan terbit di Kecamatan {kecName}. <Link to={`/r/${regency}`}>Kembali ke {regencyName}</Link>
         </div>
       ) : (
         <div className="eg-ledger-list">

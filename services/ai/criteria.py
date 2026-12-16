@@ -228,7 +228,7 @@ def build_second_validate_questions(*, pilot_region: str) -> dict[str, Question]
             instructions=(
                 "Based on `osint_extraction` and `evidence_signals`, how complete, "
                 "specific, and corroborated is the evidence? Score higher when location "
-                "(provinsi/kecamatan/jalan), event date, factual context, responsible "
+                "(provinsi/regency/type/kecamatan/jalan), event date, factual context, responsible "
                 "authorities, and external web sources are clearly established."
             )
         ),

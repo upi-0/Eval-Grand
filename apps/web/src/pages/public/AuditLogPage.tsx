@@ -1,30 +1,31 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ShieldCheck } from 'lucide-react';
+import { formatRegencyFromSlug } from '../../lib/slugs';
 import { useCore } from '../../store/coreStore';
 
 export function AuditLogPage({ includeInternal = false }: { includeInternal?: boolean }) {
-  const { prov_name } = useParams();
+  const { regency } = useParams();
   const { state } = useCore();
   const [actionFilter, setActionFilter] = useState('');
 
   const logs = useMemo(() => {
     return state.auditLogs.filter((entry) => {
       if (!includeInternal && entry.internal_only) return false;
-      if (prov_name && entry.prov_slug !== prov_name) return false;
+      if (regency && entry.regency_slug !== regency) return false;
       if (actionFilter && entry.action !== actionFilter) return false;
       return true;
     });
-  }, [state.auditLogs, includeInternal, prov_name, actionFilter]);
+  }, [state.auditLogs, includeInternal, regency, actionFilter]);
 
   return (
     <div className={includeInternal ? 'eg-container-wide' : 'eg-container'} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {!includeInternal && (
         <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
           <Link to="/">Beranda</Link>
-          {prov_name && (
+          {regency && (
             <>
-              {' '}<span>›</span> <Link to={`/p/${prov_name}`}>{prov_name.replace(/-/g, ' ')}</Link>
+              {' '}<span>›</span> <Link to={`/r/${regency}`}>{formatRegencyFromSlug(regency)}</Link>
             </>
           )}{' '}
           <span>›</span> <strong>Immutable Public Audit Log</strong>
@@ -108,9 +109,9 @@ export function AuditLogPage({ includeInternal = false }: { includeInternal?: bo
                   </span>
                 </td>
                 <td className="eg-mono" style={{ fontSize: 12 }}>
-                  <Link to={`/r/${entry.report_id}`}>{entry.report_id}</Link>
+                  <Link to={`/reports/${entry.report_id}`}>{entry.report_id}</Link>
                 </td>
-                <td style={{ fontSize: 12.5 }}>{entry.prov_name}</td>
+                <td style={{ fontSize: 12.5 }}>{entry.regency_name}</td>
                 <td style={{ fontSize: 12.5, maxWidth: 420 }}>{entry.reason}</td>
               </tr>
             ))}

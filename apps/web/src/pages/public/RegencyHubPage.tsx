@@ -1,47 +1,48 @@
 import React, { useMemo } from 'react';
 import { Link, NavLink, useParams, useSearchParams } from 'react-router';
 import { CivicReportCard } from '../../components/civic/CivicReportCard';
+import { formatRegencyDisplayName, formatRegencyFromSlug } from '../../lib/slugs';
 import { projectPublicCase } from '../../lib/visibility';
 import { useCore } from '../../store/coreStore';
 
-export function ProvinceHubPage() {
-  const { prov_name = 'jawa-barat' } = useParams();
+export function RegencyHubPage() {
+  const { regency = 'kota-bandung' } = useParams();
   const { state } = useCore();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const statusFilter = searchParams.get('status') || '';
   const sortMode = searchParams.get('sort') || 'priority';
 
-  const provCases = useMemo(() => {
+  const regencyCases = useMemo(() => {
     return state.cases
       .filter(
         (c) =>
-          c.prov_slug === prov_name &&
+          c.regency_slug === regency &&
           c.payload.validations.second.publishing_decision === 'auto_publish',
       )
       .map(projectPublicCase);
-  }, [state.cases, prov_name]);
+  }, [state.cases, regency]);
 
-  const provDisplayName =
-    provCases[0]?.location.provinsi ||
-    prov_name
-      .split('-')
-      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-      .join(' ');
+  const firstLoc = regencyCases[0]?.location;
+  const regencyDisplayName =
+    formatRegencyDisplayName(firstLoc?.regency, firstLoc?.type) ||
+    formatRegencyFromSlug(regency);
+  const provinceMeta = firstLoc?.provinsi || '';
+  const regencyTypeMeta = firstLoc?.type || (regency.startsWith('kabupaten-') ? 'KABUPATEN' : regency.startsWith('kota-') ? 'KOTA' : null);
 
   const needsEvidenceCount = useMemo(
     () =>
       state.cases.filter(
         (c) =>
-          c.prov_slug === prov_name &&
+          c.regency_slug === regency &&
           c.payload.validations.second.publishing_decision === 'needs_more_evidence',
       ).length,
-    [state.cases, prov_name],
+    [state.cases, regency],
   );
 
   const kecamatans = useMemo(() => {
     const map = new Map<string, { slug: string; name: string; count: number; overdue: number }>();
-    for (const c of provCases) {
+    for (const c of regencyCases) {
       const name = c.location.kecamatan || 'Umum';
       if (!map.has(c.kecamatan_slug)) {
         map.set(c.kecamatan_slug, { slug: c.kecamatan_slug, name, count: 0, overdue: 0 });
@@ -51,10 +52,10 @@ export function ProvinceHubPage() {
       if (c.sla_status === 'overdue' || c.sla_status === 'disputed') entry.overdue += 1;
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
-  }, [provCases]);
+  }, [regencyCases]);
 
   const filtered = useMemo(() => {
-    const list = provCases.filter((c) => {
+    const list = regencyCases.filter((c) => {
       if (statusFilter && c.sla_status !== statusFilter) return false;
       return true;
     });
@@ -67,32 +68,55 @@ export function ProvinceHubPage() {
       return [...list].sort((a, b) => b.date.localeCompare(a.date));
     }
     return [...list].sort((a, b) => b.priority_score - a.priority_score);
-  }, [provCases, statusFilter, sortMode]);
+  }, [regencyCases, statusFilter, sortMode]);
 
-  const overdueCount = provCases.filter((c) => c.sla_status === 'overdue' || c.sla_status === 'disputed').length;
-  const resolvedCount = provCases.filter((c) => c.sla_status === 'resolved').length;
-  const normativeCount = provCases.filter((c) => c.sla_status === 'normative').length;
+  const overdueCount = regencyCases.filter((c) => c.sla_status === 'overdue' || c.sla_status === 'disputed').length;
+  const resolvedCount = regencyCases.filter((c) => c.sla_status === 'resolved').length;
+  const normativeCount = regencyCases.filter((c) => c.sla_status === 'normative').length;
 
   return (
     <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
-        <Link to="/">Beranda</Link> <span>›</span> <strong>{provDisplayName}</strong>
+        <Link to="/">Beranda</Link> <span>›</span> <strong>{regencyDisplayName}</strong>
       </nav>
 
       {/* Header & Flush Hairline KPI Strip */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div>
-          <h1 style={{ fontSize: 26, fontWeight: 800 }}>Hub Akuntabilitas {provDisplayName}</h1>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            {regencyTypeMeta && (
+              <span
+                className="eg-mono"
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: 'var(--radius-inner)',
+                  background: 'var(--color-accent-muted)',
+                  color: 'var(--color-text-accent)',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                {regencyTypeMeta}
+              </span>
+            )}
+            {provinceMeta && (
+              <span style={{ fontSize: 12.5, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                Provinsi {provinceMeta}
+              </span>
+            )}
+          </div>
+          <h1 style={{ fontSize: 26, fontWeight: 800 }}>Hub Akuntabilitas {regencyDisplayName}</h1>
           <div style={{ fontSize: 13.5, color: 'var(--color-text-secondary)', marginTop: 4 }}>
-            Pantauan tervalidasi tingkat provinsi berdasarkan prioritas risiko dan kepatuhan SLA instansi.
+            Pantauan tervalidasi tingkat kabupaten/kota berdasarkan prioritas risiko dan kepatuhan SLA instansi.
           </div>
         </div>
 
         <div className="eg-kpi-strip">
           <div className="eg-kpi-cell">
             <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Laporan Terbit</div>
-            <div className="eg-mono" style={{ fontSize: 22, fontWeight: 700 }}>{provCases.length}</div>
+            <div className="eg-mono" style={{ fontSize: 22, fontWeight: 700 }}>{regencyCases.length}</div>
           </div>
           <div className="eg-kpi-cell">
             <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Overdue / Disanggah</div>
@@ -114,18 +138,18 @@ export function ProvinceHubPage() {
           </div>
         </div>
 
-        {/* Province-Scoped Sub-Nav Tabs */}
+        {/* Regency-Scoped Sub-Nav Tabs */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: '1px solid var(--color-border)', paddingBottom: 8 }}>
-          <NavLink to={`/p/${prov_name}`} end style={tabStyle}>
-            Laporan Prioritas ({provCases.length})
+          <NavLink to={`/r/${regency}`} end style={tabStyle}>
+            Laporan Prioritas ({regencyCases.length})
           </NavLink>
-          <NavLink to={`/p/${prov_name}/needs-evidence`} style={tabStyle}>
+          <NavLink to={`/r/${regency}/needs-evidence`} style={tabStyle}>
             Butuh Bukti ({needsEvidenceCount})
           </NavLink>
-          <NavLink to={`/p/${prov_name}/scorecard`} style={tabStyle}>
+          <NavLink to={`/r/${regency}/scorecard`} style={tabStyle}>
             Scorecard SLA
           </NavLink>
-          <NavLink to={`/p/${prov_name}/audit-log`} style={tabStyle}>
+          <NavLink to={`/r/${regency}/audit-log`} style={tabStyle}>
             Audit Log
           </NavLink>
         </div>
@@ -149,7 +173,7 @@ export function ProvinceHubPage() {
             {kecamatans.map((k) => (
               <Link
                 key={k.slug}
-                to={`/p/${prov_name}/${k.slug}`}
+                to={`/r/${regency}/${k.slug}`}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -236,7 +260,7 @@ export function ProvinceHubPage() {
             color: 'var(--color-text-secondary)',
           }}
         >
-          Belum ada laporan dengan filter tersebut di {provDisplayName}.
+          Belum ada laporan dengan filter tersebut di {regencyDisplayName}.
         </div>
       ) : (
         <div className="eg-ledger-list">

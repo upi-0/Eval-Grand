@@ -2,23 +2,31 @@ import { describe, expect, it } from 'vitest';
 import seedPayloads from '../../data/seed-payloads.json';
 import { auditOpdReaction } from '../reactionAudit';
 import {
+  formatRegencyDisplayName,
   normalizeAuthoritySlug,
   normalizeKecamatanSlug,
   normalizeProvinceSlug,
+  normalizeRegencySlug,
 } from '../slugs';
 import { projectPublicCase } from '../visibility';
 import type { CoreCaseRecord, SeedRecordRaw } from '../../types/core';
 
 describe('Slug Normalization (docs/sitemap.md Section 2.2 & 2.3)', () => {
-  it('normalizes Indonesian province, kecamatan, and authority names', () => {
-    expect(normalizeProvinceSlug('Jawa Barat')).toBe('jawa-barat');
+  it('normalizes Indonesian regency (Kota/Kabupaten), kecamatan, and authority names', () => {
+    expect(normalizeRegencySlug('Bandung', 'KOTA')).toBe('kota-bandung');
+    expect(normalizeRegencySlug('Bandung', 'KABUPATEN')).toBe('kabupaten-bandung');
+    expect(normalizeRegencySlug('Kota Administrasi Jakarta Timur', 'KOTA')).toBe('kota-jakarta-timur');
+    expect(normalizeRegencySlug('Kabupaten Tangerang')).toBe('kabupaten-tangerang');
+    expect(normalizeRegencySlug('', null)).toBe('lainnya');
+    expect(formatRegencyDisplayName('Bandung', 'KOTA')).toBe('Kota Bandung');
+    expect(formatRegencyDisplayName('Bandung', 'KABUPATEN')).toBe('Kabupaten Bandung');
     expect(normalizeProvinceSlug('Provinsi Jawa Barat')).toBe('jawa-barat');
     expect(normalizeKecamatanSlug('Cinambo')).toBe('cinambo');
     expect(normalizeKecamatanSlug('Kecamatan Bogor Timur')).toBe('bogor-timur');
     expect(normalizeAuthoritySlug('BPBD Kota Bandung')).toBe('bpbd-kota-bandung');
   });
 
-  it('disambiguates reserved sub-paths under /p/:prov_name/', () => {
+  it('disambiguates reserved sub-paths under /r/:regency/', () => {
     expect(normalizeKecamatanSlug('scorecard')).toBe('kec-scorecard');
     expect(normalizeKecamatanSlug('needs-evidence')).toBe('kec-needs-evidence');
     expect(normalizeKecamatanSlug('audit-log')).toBe('kec-audit-log');
@@ -49,7 +57,7 @@ describe('PII & Anti-Viral Visibility Matrix (docs/sitemap.md Section 5)', () =>
     const firstSeed = (seedPayloads as unknown as SeedRecordRaw[])[0];
     const mockCase: CoreCaseRecord = {
       report_id: firstSeed.report_id,
-      prov_slug: 'jawa-barat',
+      regency_slug: 'kota-bandung',
       kecamatan_slug: 'cinambo',
       frame_media_urls: firstSeed.frame_media_urls,
       payload: firstSeed.payload,

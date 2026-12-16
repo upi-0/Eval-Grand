@@ -32,7 +32,7 @@ export function ModeratedEvidenceBar({ reportId, slaStatus }: ModeratedEvidenceB
           variant="primary"
           size="md"
           width="100%"
-          onClick={() => navigate(`/r/${reportId}/evidence`)}
+          onClick={() => navigate(`/reports/${reportId}/evidence`)}
         />
         <Button
           label="Sanggah Penyelesaian"
@@ -46,7 +46,7 @@ export function ModeratedEvidenceBar({ reportId, slaStatus }: ModeratedEvidenceB
               : 'Tombol Sanggah Penyelesaian aktif setelah instansi menandai laporan Selesai'
           }
           onClick={() => {
-            if (canDispute) navigate(`/r/${reportId}/dispute`);
+            if (canDispute) navigate(`/reports/${reportId}/dispute`);
           }}
         />
       </div>

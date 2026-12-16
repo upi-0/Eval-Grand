@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from pydantic import ValidationError
 from PIL import Image
 
 from services.ai.config import (
@@ -97,8 +98,10 @@ def _sample_extraction(**overrides) -> OsintExtractionResult:
     base = {
         "date": "2026-02-14",
         "location": LocationInfo(
-            kecamatan="Ketol",
             provinsi="Aceh",
+            regency="Aceh Tengah",
+            type="KABUPATEN",
+            kecamatan="Ketol",
             jalan="Jalan Buter - Pondok Balik",
         ),
         "authorities": [
@@ -282,6 +285,8 @@ class TestOsintHarnessAndMedia(unittest.TestCase):
         )
         res = harness.run("Extract incident", response_model=OsintExtractionResult)
         self.assertIsNotNone(res.parsed)
+        self.assertEqual(res.parsed.location.regency, "Aceh Tengah")
+        self.assertEqual(res.parsed.location.type, "KABUPATEN")
         self.assertEqual(res.parsed.location.kecamatan, "Ketol")
         self.assertEqual(len(res.parsed.authorities), 2)
         self.assertIsNotNone(res.parsed.authorities[0].response)
@@ -314,6 +319,8 @@ class TestOsintHarnessAndMedia(unittest.TestCase):
 
             out = harness.extract(post)
             self.assertEqual(out.extraction.location.provinsi, "Aceh")
+            self.assertEqual(out.extraction.location.regency, "Aceh Tengah")
+            self.assertEqual(out.extraction.location.type, "KABUPATEN")
             self.assertEqual(out.metadata.model, "gemini-4-hydrogen-medium")
             self.assertEqual(out.metadata.agent, "osint-extractor")
             self.assertEqual(out.metadata.images_inspected, 2)
@@ -330,6 +337,8 @@ class TestSecondValidateCriteriaAndGate(unittest.TestCase):
         serialized = json.dumps(state)
         self.assertNotIn("like_count", serialized)
         self.assertNotIn("99999", serialized)
+        self.assertEqual(state["osint_extraction"]["location"]["regency"], "Aceh Tengah")
+        self.assertEqual(state["osint_extraction"]["location"]["type"], "KABUPATEN")
         self.assertEqual(state["osint_extraction"]["location"]["kecamatan"], "Ketol")
         self.assertEqual(state["evidence_signals"]["ocr_text_count"], 1)
         self.assertTrue(state["evidence_signals"]["has_authority_response"])
@@ -390,6 +399,39 @@ class TestSecondValidateCriteriaAndGate(unittest.TestCase):
             priority,
         )
         self.assertEqual(dec, "reject")
+
+
+class TestLocationInfoSchema(unittest.TestCase):
+    def test_valid_kota_and_kabupaten(self) -> None:
+        kota = LocationInfo(provinsi="Jawa Barat", regency="Bandung", type="KOTA", kecamatan="Cinambo")
+        self.assertEqual(kota.regency, "Bandung")
+        self.assertEqual(kota.type, "KOTA")
+
+        kab = LocationInfo(provinsi="Jawa Barat", regency="Bandung", type="KABUPATEN", kecamatan="Cileunyi")
+        self.assertEqual(kab.regency, "Bandung")
+        self.assertEqual(kab.type, "KABUPATEN")
+
+    def test_strips_prefixes_and_normalizes_case(self) -> None:
+        loc1 = LocationInfo.model_validate(
+            {"provinsi": "DKI Jakarta", "regency": "Kota Administrasi Jakarta Timur", "type": "kota"}
+        )
+        self.assertEqual(loc1.regency, "Jakarta Timur")
+        self.assertEqual(loc1.type, "KOTA")
+
+        loc2 = LocationInfo.model_validate(
+            {"provinsi": "Jawa Barat", "regency": "Kab. Garut", "type": None}
+        )
+        self.assertEqual(loc2.regency, "Garut")
+        self.assertEqual(loc2.type, "KABUPATEN")
+
+    def test_unconfirmed_regency_coerces_type_to_none(self) -> None:
+        empty = LocationInfo.model_validate({"provinsi": "", "regency": "", "type": "KOTA"})
+        self.assertEqual(empty.regency, "")
+        self.assertIsNone(empty.type)
+
+    def test_invalid_regency_type_rejected(self) -> None:
+        with self.assertRaises(ValidationError):
+            LocationInfo.model_validate({"provinsi": "Jawa Barat", "regency": "Bandung", "type": "PROVINSI"})
 
 
 class TestSecondValidateWorker(unittest.TestCase):

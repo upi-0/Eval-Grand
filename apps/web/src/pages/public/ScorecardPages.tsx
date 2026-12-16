@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Building2, Search } from 'lucide-react';
 import { CivicReportCard } from '../../components/civic/CivicReportCard';
-import { normalizeAuthoritySlug, normalizeProvinceSlug } from '../../lib/slugs';
+import { formatRegencyFromSlug, normalizeAuthoritySlug } from '../../lib/slugs';
 import { projectPublicCase } from '../../lib/visibility';
 import { useCore } from '../../store/coreStore';
 
 export function ScorecardPage() {
-  const { prov_name } = useParams();
+  const { regency } = useParams();
   const { scorecardRows } = useCore();
   const [q, setQ] = useState('');
   const [sortBy, setSortBy] = useState<'total' | 'substantive' | 'overdue'>('total');
@@ -15,9 +15,9 @@ export function ScorecardPage() {
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
     const list = scorecardRows.filter((row) => {
-      if (prov_name) {
-        const matchesProv = row.provinces.some((p) => normalizeProvinceSlug(p) === prov_name);
-        if (!matchesProv) return false;
+      if (regency) {
+        const matchesRegency = row.regency_slugs.includes(regency);
+        if (!matchesRegency) return false;
       }
       if (query && !row.authority_name.toLowerCase().includes(query)) return false;
       return true;
@@ -27,15 +27,15 @@ export function ScorecardPage() {
       if (sortBy === 'overdue') return b.overdue_count - a.overdue_count;
       return b.total_cases - a.total_cases;
     });
-  }, [scorecardRows, prov_name, q, sortBy]);
+  }, [scorecardRows, regency, q, sortBy]);
 
   return (
     <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
         <Link to="/">Beranda</Link>
-        {prov_name && (
+        {regency && (
           <>
-            {' '}<span>›</span> <Link to={`/p/${prov_name}`}>{prov_name.replace(/-/g, ' ')}</Link>
+            {' '}<span>›</span> <Link to={`/r/${regency}`}>{formatRegencyFromSlug(regency)}</Link>
           </>
         )}{' '}
         <span>›</span> <strong>Public SLA Scorecard</strong>

@@ -4,7 +4,7 @@ Antarmuka web terpadu **Eval Grand** berbasis **React 19 + Vite + TypeScript + M
 
 ## Zona Rute Terimplementasi
 
-1. **Public Accountability View (`/`, `/p/:prov_name`, `/p/:prov_name/:kecamatan_name`, `/r/:report_id`, `/r/:report_id/evidence`, `/r/:report_id/dispute`, `/needs-evidence*`, `/scorecard*`, `/audit-log`):**
+1. **Public Accountability View (`/`, `/r/:regency`, `/r/:regency/:kecamatan_name`, `/reports/:report_id`, `/reports/:report_id/evidence`, `/reports/:report_id/dispute`, `/needs-evidence*`, `/scorecard*`, `/audit-log`):**
    - Feed prioritas non-viral (`priority_score = 0.65 × urgency_impact + 0.35 × evidence_completeness`), PII-redacted `context`, Public SLA Clock, Public SLA Scorecard, Immutable Audit Log, dan aksi terstruktur (**Tambah Bukti** & **Sanggah Penyelesaian** tanpa kolom komentar bebas).
 2. **Internal Pemda / OPD Workspace (`/opd`, `/opd/cases/:report_id`, `/opd/sla`):**
    - Kotak masuk tiket terurut risiko SLA, dossier lengkap dengan transkrip OCR frame, **Official Response Composer** dengan pratinjau **AI Reaction Quality Audit** (*Respon Normatif* vs *Substantif*), serta gerbang **Proof-of-Action** (`public_service`) dan **Due Process Procedural Status** (`sensitive_legal`).

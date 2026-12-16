@@ -399,7 +399,7 @@ a:hover {
   padding-right: 0;
 }
 
-/* Architectural Dossier Split (/r/:report_id) */
+/* Architectural Dossier Split (/reports/:report_id) */
 .eg-dossier-masthead {
   display: flex;
   flex-wrap: wrap;

@@ -2,15 +2,18 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import seedPayloadsRaw from '../data/seed-payloads.json';
 import { auditOpdReaction } from '../lib/reactionAudit';
 import {
+  cleanRegencyName,
+  formatRegencyDisplayName,
   normalizeAuthoritySlug,
   normalizeKecamatanSlug,
-  normalizeProvinceSlug,
+  normalizeRegencySlug,
 } from '../lib/slugs';
 import type {
   AuditLogEntry,
   CitizenContribution,
   CoreCaseRecord,
   CoreReportPayload,
+  LocationInfo,
   OfficialResponseEntry,
   PublishingDecision,
   SeedRecordRaw,
@@ -18,7 +21,7 @@ import type {
   UserRole,
 } from '../types/core';
 
-const STORAGE_KEY = 'eval_grand_demo_v1';
+const STORAGE_KEY = 'eval_grand_demo_v2';
 
 export interface ActiveSession {
   role: UserRole;
@@ -38,7 +41,8 @@ export interface CoreState {
 export interface AuthorityScorecardRow {
   authority_name: string;
   authority_slug: string;
-  provinces: string[];
+  regency_slugs: string[];
+  regency_names: string[];
   total_cases: number;
   substantive_count: number;
   normative_count: number;
@@ -52,6 +56,7 @@ export interface AuthorityScorecardRow {
 function deriveMissingHints(payload: CoreReportPayload): string[] {
   const sec = payload.validations.second;
   const hints: string[] = [];
+  if (!sec.location.regency) hints.push('Nama Kota / Kabupaten');
   if (!sec.location.kecamatan) hints.push('Nama Kecamatan');
   if (!sec.location.jalan) hints.push('Nama Jalan / Patokan Lokasi');
   if (!sec.date) hints.push('Tanggal Kejadian');
@@ -68,7 +73,9 @@ function hydrateSeedState(): CoreState {
 
   rawList.forEach((item, idx) => {
     const sec = item.payload.validations.second;
-    const provSlug = normalizeProvinceSlug(sec.location.provinsi);
+    const regencySlug = normalizeRegencySlug(sec.location.regency, sec.location.type);
+    const regencyLabel =
+      formatRegencyDisplayName(sec.location.regency, sec.location.type) || 'Tidak Teridentifikasi';
     const kecSlug = normalizeKecamatanSlug(sec.location.kecamatan);
     const slaHours = sec.priority_score >= 0.8 ? 24 : 48;
 
@@ -158,7 +165,7 @@ function hydrateSeedState(): CoreState {
 
     cases.push({
       report_id: item.report_id,
-      prov_slug: provSlug,
+      regency_slug: regencySlug,
       kecamatan_slug: kecSlug,
       frame_media_urls: item.frame_media_urls,
       payload: item.payload,
@@ -191,8 +198,8 @@ function hydrateSeedState(): CoreState {
           ? 'VERIFIER_APPROVE'
           : actionMap[sec.publishing_decision],
       report_id: item.report_id,
-      prov_slug: provSlug,
-      prov_name: sec.location.provinsi || 'Tidak Teridentifikasi',
+      regency_slug: regencySlug,
+      regency_name: regencyLabel,
       reason: sec.decision_reason,
       internal_only: sec.publishing_decision === 'reject',
     });
@@ -205,8 +212,8 @@ function hydrateSeedState(): CoreState {
         actor_label: 'Public SLA Clock & Escalation Worker',
         action: 'SLA_OVERDUE_ESCALATION',
         report_id: item.report_id,
-        prov_slug: provSlug,
-        prov_name: sec.location.provinsi || 'Jawa Barat',
+        regency_slug: regencySlug,
+        regency_name: regencyLabel,
         reason: `SLA ${slaHours} jam terlewati tanpa respon substantif; auto-escalation dikirim ke pimpinan daerah.`,
       });
     }
@@ -275,7 +282,7 @@ export interface CoreContextValue {
     decision: 'auto_publish' | 'needs_more_evidence' | 'reject';
     auditReason: string;
     editedContext?: string;
-    editedLocation?: { provinsi: string; kecamatan: string; jalan: string };
+    editedLocation?: LocationInfo;
     editedSensitivityTier?: CoreCaseRecord['payload']['validations']['second']['sensitivity_tier'];
   }) => { ok: boolean; error?: string };
   submitCitizenContribution: (params: {
@@ -413,8 +420,12 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
           actor_label: authorityName,
           action: markResolved ? 'OPD_RESOLVE' : 'OPD_RESPONSE',
           report_id: reportId,
-          prov_slug: target.prov_slug,
-          prov_name: target.payload.validations.second.location.provinsi || 'Jawa Barat',
+          regency_slug: target.regency_slug,
+          regency_name:
+            formatRegencyDisplayName(
+              target.payload.validations.second.location.regency,
+              target.payload.validations.second.location.type,
+            ) || 'Tidak Teridentifikasi',
           reason: markResolved
             ? `Kasus ditandai Selesai oleh ${authorityName} dengan ${isSensitive ? `Status Prosedural (${registrationNumber})` : 'Proof-of-Action'}.`
             : `${audit.label} — ${authorityName}`,
@@ -441,8 +452,18 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
     if (!target) return { ok: false, error: 'Laporan tidak ditemukan.' };
 
     const nowIso = new Date().toISOString();
-    const nextLoc = editedLocation || target.payload.validations.second.location;
-    const nextProvSlug = normalizeProvinceSlug(nextLoc.provinsi);
+    const rawLoc = editedLocation || target.payload.validations.second.location;
+    const cleanedRegency = cleanRegencyName(rawLoc.regency || '');
+    const nextLoc: LocationInfo = {
+      provinsi: (rawLoc.provinsi || '').trim(),
+      regency: cleanedRegency,
+      type: cleanedRegency ? rawLoc.type || null : null,
+      kecamatan: (rawLoc.kecamatan || '').trim(),
+      jalan: (rawLoc.jalan || '').trim(),
+    };
+    const nextRegencySlug = normalizeRegencySlug(nextLoc.regency, nextLoc.type);
+    const nextRegencyName =
+      formatRegencyDisplayName(nextLoc.regency, nextLoc.type) || 'Tidak Teridentifikasi';
     const nextKecSlug = normalizeKecamatanSlug(nextLoc.kecamatan);
 
     const action: AuditLogEntry['action'] =
@@ -458,7 +479,7 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
         if (c.report_id !== reportId) return c;
         return {
           ...c,
-          prov_slug: nextProvSlug,
+          regency_slug: nextRegencySlug,
           kecamatan_slug: nextKecSlug,
           updated_at: nowIso,
           payload: {
@@ -486,8 +507,8 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
           actor_label: state.session.actorLabel || 'Verifikator Independen',
           action,
           report_id: reportId,
-          prov_slug: nextProvSlug,
-          prov_name: nextLoc.provinsi || 'Jawa Barat',
+          regency_slug: nextRegencySlug,
+          regency_name: nextRegencyName,
           reason: auditReason.trim(),
           internal_only: decision === 'reject',
         },
@@ -599,8 +620,12 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
                 ? 'CONTRIBUTION_APPROVED'
                 : 'CONTRIBUTION_REJECTED',
           report_id: contrib.report_id,
-          prov_slug: targetCase?.prov_slug || 'jawa-barat',
-          prov_name: targetCase?.payload.validations.second.location.provinsi || 'Jawa Barat',
+          regency_slug: targetCase?.regency_slug || 'kota-bandung',
+          regency_name:
+            formatRegencyDisplayName(
+              targetCase?.payload.validations.second.location.regency,
+              targetCase?.payload.validations.second.location.type,
+            ) || 'Kota Bandung',
           reason: reason.trim(),
         },
         ...prev.auditLogs,
@@ -626,14 +651,25 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
 
     const sec = parsed.validations.second;
     const reportId = `rep_ing_${Date.now().toString(36)}`;
-    const provSlug = normalizeProvinceSlug(sec.location?.provinsi || '');
-    const kecSlug = normalizeKecamatanSlug(sec.location?.kecamatan || '');
+    const normalizedLocation: LocationInfo = {
+      provinsi: (sec.location?.provinsi || '').trim(),
+      regency: cleanRegencyName(sec.location?.regency || ''),
+      type: sec.location?.regency ? sec.location?.type ?? null : null,
+      kecamatan: (sec.location?.kecamatan || '').trim(),
+      jalan: (sec.location?.jalan || '').trim(),
+    };
+    sec.location = normalizedLocation;
+    const regencySlug = normalizeRegencySlug(normalizedLocation.regency, normalizedLocation.type);
+    const regencyName =
+      formatRegencyDisplayName(normalizedLocation.regency, normalizedLocation.type) ||
+      'Tidak Teridentifikasi';
+    const kecSlug = normalizeKecamatanSlug(normalizedLocation.kecamatan);
     const nowIso = new Date().toISOString();
     const slaHours = sec.priority_score >= 0.8 ? 24 : 48;
 
     const newCase: CoreCaseRecord = {
       report_id: reportId,
-      prov_slug: provSlug,
+      regency_slug: regencySlug,
       kecamatan_slug: kecSlug,
       frame_media_urls: ['/demo-media/demo_normative_road.jpg'],
       payload: parsed,
@@ -664,8 +700,8 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
           actor_label: 'Live Ingest -> Tiered Gate (Jev 1.14)',
           action: actionMap[sec.publishing_decision],
           report_id: reportId,
-          prov_slug: provSlug,
-          prov_name: sec.location?.provinsi || 'Tidak Teridentifikasi',
+          regency_slug: regencySlug,
+          regency_name: regencyName,
           reason: sec.decision_reason || `Ingested with decision=${sec.publishing_decision}`,
           internal_only: sec.publishing_decision === 'reject',
         },
@@ -675,7 +711,7 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
 
     const dest =
       sec.publishing_decision === 'auto_publish'
-        ? `/r/${reportId}`
+        ? `/reports/${reportId}`
         : sec.publishing_decision === 'human_verifier'
           ? `/verifier/review/${reportId}`
           : sec.publishing_decision === 'needs_more_evidence'
@@ -696,7 +732,8 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
       {
         name: string;
         slug: string;
-        provs: Set<string>;
+        regencySlugs: Set<string>;
+        regencyNames: Set<string>;
         total: number;
         substantive: number;
         normative: number;
@@ -708,14 +745,16 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
 
     for (const c of state.cases) {
       if (c.payload.validations.second.publishing_decision !== 'auto_publish') continue;
-      const prov = c.payload.validations.second.location.provinsi || 'Jawa Barat';
+      const loc = c.payload.validations.second.location;
+      const regName = formatRegencyDisplayName(loc.regency, loc.type);
       for (const auth of c.payload.validations.second.authorities) {
         const slug = normalizeAuthoritySlug(auth.name);
         if (!map.has(slug)) {
           map.set(slug, {
             name: auth.name,
             slug,
-            provs: new Set(),
+            regencySlugs: new Set(),
+            regencyNames: new Set(),
             total: 0,
             substantive: 0,
             normative: 0,
@@ -725,7 +764,12 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
           });
         }
         const row = map.get(slug)!;
-        row.provs.add(prov);
+        if (c.regency_slug && c.regency_slug !== 'lainnya') {
+          row.regencySlugs.add(c.regency_slug);
+        }
+        if (regName) {
+          row.regencyNames.add(regName);
+        }
         row.total += 1;
         if (c.sla_status === 'overdue') row.overdue += 1;
         if (c.sla_status === 'resolved') row.resolved += 1;
@@ -744,7 +788,8 @@ export function CoreProvider({ children }: { children: React.ReactNode }) {
       .map((r) => ({
         authority_name: r.name,
         authority_slug: r.slug,
-        provinces: Array.from(r.provs),
+        regency_slugs: Array.from(r.regencySlugs),
+        regency_names: Array.from(r.regencyNames),
         total_cases: r.total,
         substantive_count: r.substantive,
         normative_count: r.normative,

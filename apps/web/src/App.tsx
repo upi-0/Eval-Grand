@@ -14,7 +14,7 @@ import { CitizenActionPage } from './pages/public/CitizenActionPages';
 import { KecamatanFeedPage } from './pages/public/KecamatanFeedPage';
 import { LandingPage } from './pages/public/LandingPage';
 import { NeedsEvidencePage } from './pages/public/NeedsEvidencePage';
-import { ProvinceHubPage } from './pages/public/ProvinceHubPage';
+import { RegencyHubPage } from './pages/public/RegencyHubPage';
 import { ReportThreadPage } from './pages/public/ReportThreadPage';
 import { AuthorityProfilePage, ScorecardPage } from './pages/public/ScorecardPages';
 import {
@@ -31,12 +31,12 @@ export function AppRoutes() {
       <Route element={<PublicShell />}>
         <Route path="/" element={<LandingPage />} />
 
-        {/* Province-scoped static sub-paths MUST be registered before :kecamatan_name */}
-        <Route path="/p/:prov_name" element={<ProvinceHubPage />} />
-        <Route path="/p/:prov_name/needs-evidence" element={<NeedsEvidencePage />} />
-        <Route path="/p/:prov_name/scorecard" element={<ScorecardPage />} />
-        <Route path="/p/:prov_name/audit-log" element={<AuditLogPage />} />
-        <Route path="/p/:prov_name/:kecamatan_name" element={<KecamatanFeedPage />} />
+        {/* Regency-scoped static sub-paths MUST be registered before :kecamatan_name */}
+        <Route path="/r/:regency" element={<RegencyHubPage />} />
+        <Route path="/r/:regency/needs-evidence" element={<NeedsEvidencePage />} />
+        <Route path="/r/:regency/scorecard" element={<ScorecardPage />} />
+        <Route path="/r/:regency/audit-log" element={<AuditLogPage />} />
+        <Route path="/r/:regency/:kecamatan_name" element={<KecamatanFeedPage />} />
 
         {/* Global Public Hubs */}
         <Route path="/needs-evidence" element={<NeedsEvidencePage />} />
@@ -49,9 +49,9 @@ export function AppRoutes() {
         <Route path="/audit-log" element={<AuditLogPage />} />
 
         {/* Canonical Report Thread & Structured Citizen Actions */}
-        <Route path="/r/:report_id" element={<ReportThreadPage />} />
-        <Route path="/r/:report_id/evidence" element={<CitizenActionPage mode="evidence" />} />
-        <Route path="/r/:report_id/dispute" element={<CitizenActionPage mode="dispute" />} />
+        <Route path="/reports/:report_id" element={<ReportThreadPage />} />
+        <Route path="/reports/:report_id/evidence" element={<CitizenActionPage mode="evidence" />} />
+        <Route path="/reports/:report_id/dispute" element={<CitizenActionPage mode="dispute" />} />
 
         <Route path="/403" element={<ForbiddenPage />} />
         <Route path="/404" element={<NotFoundPage />} />

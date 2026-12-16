@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { Building2, MapPin, Scale } from 'lucide-react';
+import { formatRegencyDisplayName } from '../../lib/slugs';
 import type { PublicCaseProjection } from '../../lib/visibility';
 import { CategoryPill } from './CategoryPill';
 import { PIIRedactedText } from './PIIRedactedText';
@@ -24,9 +25,10 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
         ? 'var(--color-info)'
         : 'transparent';
 
+  const regencyLabel = formatRegencyDisplayName(item.location.regency, item.location.type);
   const headline = item.location.jalan
-    ? `${item.category[0]} — ${item.location.jalan}, ${item.location.kecamatan || item.location.provinsi}`
-    : `${item.category[0]} — ${item.location.kecamatan || item.location.provinsi}`;
+    ? `${item.category[0]} — ${item.location.jalan}, ${item.location.kecamatan || regencyLabel || item.location.provinsi}`
+    : `${item.category[0]} — ${item.location.kecamatan || regencyLabel || item.location.provinsi}`;
 
   const insetAccent = leftEdgeColor !== 'transparent' ? `inset 3px 0 0 ${leftEdgeColor}` : undefined;
 
@@ -58,7 +60,7 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
         </div>
 
         <Link
-          to={`/r/${item.report_id}`}
+          to={`/reports/${item.report_id}`}
           style={{
             color: 'var(--color-text-primary)',
             fontWeight: 700,
@@ -111,7 +113,7 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <Link
-            to={`/r/${item.report_id}`}
+            to={`/reports/${item.report_id}`}
             className="eg-heading"
             style={{
               fontSize: 15.5,
@@ -171,7 +173,7 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <MapPin size={12} strokeWidth={1.75} />
-              {[item.location.kecamatan, item.location.provinsi].filter(Boolean).join(', ') || 'Wilayah Pilot'}
+              {[item.location.kecamatan, regencyLabel || item.location.provinsi].filter(Boolean).join(', ') || 'Wilayah Pilot'}
             </span>
             {item.authorities[0] && (
               <span
