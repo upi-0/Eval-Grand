@@ -1,0 +1,34 @@
+meta {
+  name: Logout
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/logout
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setEnvVar("token", "");
+  }
+}
+
+docs {
+  # Logout
+
+  Revokes the current session in PostgreSQL and clears the `eg_session` cookie.
+
+  ## Auth
+  - Requires valid session (`OPD_RESPONDER`, `VERIFIER`, or `ADMIN`).
+
+  ## Responses
+  - `200 OK`: `{ "status": "logged_out" }`
+  - `401 Unauthorized` (`UNAUTHORIZED`): Missing or invalid session.
+}

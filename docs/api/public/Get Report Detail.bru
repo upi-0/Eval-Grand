@@ -1,0 +1,28 @@
+meta {
+  name: Get Report Detail
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/v1/reports/:id
+  body: none
+  auth: none
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+docs {
+  # Get Report Detail
+
+  Returns a single hydrated published report (`auto_publish`), including location, categories, assigned authorities, frames (without `ocr_context`), and official OPD responses.
+
+  ## Path Parameters
+  - `id`: Report UUID or `public_id` (e.g. `eg-2026-0001`).
+
+  ## Responses
+  - `200 OK`: `{ "report": { ... } }`
+  - `404 Not Found` (`REPORT_NOT_FOUND`).
+}

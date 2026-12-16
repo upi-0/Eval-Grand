@@ -1,0 +1,30 @@
+meta {
+  name: Get Kecamatan Reports
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v1/regencies/:regency/kecamatan/:kec
+  body: none
+  auth: none
+}
+
+params:path {
+  regency: {{regencySlug}}
+  kec: {{kecamatanSlug}}
+}
+
+docs {
+  # Get Kecamatan Reports
+
+  Returns regency & kecamatan metadata along with all published reports (`auto_publish`) in that kecamatan, ordered by `priority_score` descending then `published_at` descending.
+
+  ## Path Parameters
+  - `regency`: Regency slug.
+  - `kec`: Kecamatan slug.
+
+  ## Responses
+  - `200 OK`: `{ "regency": { ... }, "kecamatan": { ... }, "reports": [ ... ] }`
+  - `404 Not Found` (`REGENCY_NOT_FOUND` | `KECAMATAN_NOT_FOUND`).
+}

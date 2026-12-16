@@ -1,0 +1,57 @@
+meta {
+  name: Submit OPD Response
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/opd/cases/:id/responses
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "message": "Tim teknis UPT Jalan telah diterjunkan ke lokasi untuk survei dan penambalan sementara pada 17 Desember 2026.",
+    "proof_of_action_note": "Surat tugas #ST-2026-1216 telah diterbitkan.",
+    "proof_of_action_media_bob": null,
+    "procedural_status": null,
+    "registration_number": null
+  }
+}
+
+docs {
+  # Submit OPD Official Response
+
+  Submits an official progress response (`requestedResolution = false`) and enqueues an asynchronous AI reaction quality audit (`ai.audit_authority_message` via RabbitMQ).
+
+  ## Auth & Role
+  - Role: `OPD_RESPONDER` (authority must be assigned to the report).
+
+  ## Content Types Supported
+  - `application/json` (shown above)
+  - `multipart/form-data`: accepts `message`, optional `proof_of_action_note`, `procedural_status`, `registration_number`, and file field `proof_of_action_media` (or `file`).
+
+  ## Request Fields
+  | Field | Type | Required | Validation |
+  | --- | --- | --- | --- |
+  | `message` | string | Yes | Min 10 characters |
+  | `proof_of_action_note` | string \| null | No | Operational note |
+  | `proof_of_action_media_bob` | string \| null | No | Existing media key |
+  | `procedural_status` | string \| null | No | Procedural status (for `sensitive_legal`) |
+  | `registration_number` | string \| null | No | Case registration number (for `sensitive_legal`) |
+
+  ## Responses
+  - `202 Accepted`: `{ "response": { ... }, "audit_status": "pending" }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `403 Forbidden` (`AUTHORITY_NOT_ASSIGNED`)
+  - `404 Not Found` (`REPORT_NOT_FOUND`)
+}

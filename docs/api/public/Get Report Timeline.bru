@@ -1,0 +1,44 @@
+meta {
+  name: Get Report Timeline
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/api/v1/reports/:id/timeline
+  body: none
+  auth: none
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+docs {
+  # Get Report Timeline
+
+  Returns the public audit log timeline (`internal_only = false`) for a report, ordered chronologically (`occurred_at ASC`).
+
+  ## Path Parameters
+  - `id`: Report UUID or `public_id`.
+
+  ## Responses
+  - `200 OK`:
+    ```json
+    {
+      "report_id": "eg-2026-0001",
+      "events": [
+        {
+          "id": "uuid",
+          "occurred_at": "2026-12-16T10:00:00.000Z",
+          "actor_role": "SYSTEM",
+          "actor_label": "Pipeline 2B",
+          "action": "REPORT_PUBLISHED",
+          "reason": "...",
+          "metadata": {}
+        }
+      ]
+    }
+    ```
+  - `404 Not Found` (`REPORT_NOT_FOUND`).
+}

@@ -1,0 +1,34 @@
+meta {
+  name: List Full Audit Log
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/v1/verifier/audit-log?limit=100
+  body: none
+  auth: bearer
+}
+
+params:query {
+  limit: 100
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # List Full Audit Log (Internal + Public)
+
+  Returns all audit ledger entries (including `internal_only = true`), ordered by `occurred_at DESC`.
+
+  ## Auth & Role
+  - Role: `VERIFIER`.
+
+  ## Query Parameters
+  - `limit` (optional, default `100`, clamped to `1..300`).
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ], "total": 100 }`
+}

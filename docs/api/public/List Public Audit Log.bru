@@ -1,0 +1,31 @@
+meta {
+  name: List Public Audit Log
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/api/v1/audit-log?limit=50
+  body: none
+  auth: none
+}
+
+params:query {
+  limit: 50
+  ~regency: {{regencySlug}}
+}
+
+docs {
+  # List Public Audit Log
+
+  Returns immutable public audit ledger entries (`internal_only = false`), ordered by `occurred_at DESC`.
+
+  ## Query Parameters
+  | Param | Type | Default | Description |
+  | --- | --- | --- | --- |
+  | `regency` | string | — | Optional regency slug filter |
+  | `limit` | integer | `50` | Max items to return (clamped to `1..200`) |
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ], "total": 50 }`
+}

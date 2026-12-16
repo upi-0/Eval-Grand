@@ -1,0 +1,28 @@
+meta {
+  name: List Verifier Queue
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/verifier/queue
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # List Verifier Queue
+
+  Lists up to 100 reports awaiting human verification (`publishing_decision = human_verifier`), ordered by `priority_score DESC, created_at ASC`.
+
+  ## Auth & Role
+  - Role: `VERIFIER`.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ], "total": 5 }`
+  - `401 Unauthorized` / `403 Forbidden`.
+}

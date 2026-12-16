@@ -1,0 +1,49 @@
+meta {
+  name: List Authority Scorecards
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/api/v1/scorecard/authorities
+  body: none
+  auth: none
+}
+
+params:query {
+  ~regency: {{regencySlug}}
+}
+
+docs {
+  # List Authority Scorecards
+
+  Returns public accountability scorecards from `core.v_authority_scorecard`, ordered by `total_cases DESC`.
+
+  ## Query Parameters
+  - `regency` (optional): Filter authorities operating in a given regency slug.
+
+  ## Responses
+  - `200 OK`:
+    ```json
+    {
+      "items": [
+        {
+          "authority_id": "uuid",
+          "authority_slug": "dinas-pupr",
+          "authority_name": "Dinas PUPR",
+          "authority_type": "DINAS",
+          "regency_slugs": ["kota-bandung"],
+          "regency_names": ["Bandung"],
+          "total_cases": 15,
+          "substantive_count": 10,
+          "normative_count": 2,
+          "overdue_count": 1,
+          "resolved_count": 8,
+          "disputed_count": 1,
+          "substantive_rate": 0.8333,
+          "median_response_hours": 18.5
+        }
+      ]
+    }
+    ```
+}

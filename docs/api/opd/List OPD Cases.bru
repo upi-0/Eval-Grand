@@ -1,0 +1,28 @@
+meta {
+  name: List OPD Cases
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/opd/cases
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # List OPD Assigned Cases
+
+  Lists all published (`auto_publish`) reports assigned to the authenticated OPD responder's authority, ordered by `priority_score DESC, sla_deadline_at ASC`.
+
+  ## Auth & Role
+  - Role: `OPD_RESPONDER`.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ] }`
+  - `401 Unauthorized` / `403 Forbidden`.
+}

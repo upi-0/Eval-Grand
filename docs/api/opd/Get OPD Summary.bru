@@ -1,0 +1,38 @@
+meta {
+  name: Get OPD Summary
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/opd/summary
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # Get OPD Summary
+
+  Returns authority-scoped scorecard summary and count of pending AI reaction quality audits for the authenticated `OPD_RESPONDER`.
+
+  ## Auth & Role
+  - Requires Bearer token or `eg_session` cookie.
+  - Role: `OPD_RESPONDER` (scoped to `user.authorityId`).
+
+  ## Responses
+  - `200 OK`:
+    ```json
+    {
+      "authority_id": "uuid",
+      "authority_name": "Dinas PUPR",
+      "authority_slug": "dinas-pupr",
+      "pending_audits": 1,
+      "scorecard": {}
+    }
+    ```
+  - `401 Unauthorized` / `403 Forbidden`.
+}

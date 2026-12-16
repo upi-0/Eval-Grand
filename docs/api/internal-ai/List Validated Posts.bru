@@ -1,0 +1,37 @@
+meta {
+  name: List Validated Posts
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/internal/ai/validated-posts?limit=100
+  body: none
+  auth: none
+}
+
+params:query {
+  limit: 100
+  ~status: matched
+}
+
+headers {
+  X-Internal-API-Key: {{internalApiKey}}
+}
+
+docs {
+  # List AI Validated Posts (Internal)
+
+  Lists posts persisted by `services/ai` (Contract A — Internal AI Storage HTTP CRUD).
+
+  ## Auth
+  - Header: `X-Internal-API-Key: {{internalApiKey}}` (constant-time verified against `CORE_INTERNAL_API_KEY`).
+
+  ## Query Parameters
+  - `status` (optional): Filter by validation status (e.g. `matched`, `rejected`, `auto_publish`, `human_verifier`, `needs_more_evidence`, `reject`).
+  - `limit` (optional, default `100`): Max rows to return.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ], "total": 10 }`
+  - `401 Unauthorized` (`UNAUTHORIZED`): Invalid or missing `X-Internal-API-Key`.
+}

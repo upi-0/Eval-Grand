@@ -1,0 +1,59 @@
+meta {
+  name: Upsert First Validate
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/api/v1/internal/ai/validated-posts/first-validate
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-API-Key: {{internalApiKey}}
+}
+
+body:json {
+  {
+    "url": "{{postUrl}}",
+    "source": "instagram",
+    "status": "matched",
+    "thumbnail_bob": "hf://frames/example_thumb.jpg",
+    "reason": "Caption and thumbnail match actionable infrastructure complaint.",
+    "complaint_category": "Kerusakan Infrastruktur",
+    "scores": {
+      "thumbnail_matches_caption": 0.92,
+      "thumbnail_actionable": 0.88,
+      "caption_actionable": 0.95,
+      "caption_has_context_and_location": 0.91
+    },
+    "payload": {}
+  }
+}
+
+docs {
+  # Upsert First-Stage Validation (Internal)
+
+  Creates or updates a stage-1 (`first-validate`) AI screening record for a social media post.
+
+  ## Auth
+  - Header: `X-Internal-API-Key: {{internalApiKey}}`.
+
+  ## Request Fields (`application/json`)
+  | Field | Type | Required | Validation |
+  | --- | --- | --- | --- |
+  | `url` | string | Yes | Non-empty URL |
+  | `source` | string | Yes | Non-empty platform name (e.g. `instagram`, `tiktok`) |
+  | `status` | `"matched" \| "rejected"` | Yes | Stage-1 verdict |
+  | `thumbnail_bob` | string \| null | No | Media reference |
+  | `reason` | string | No | Defaults to `""` |
+  | `complaint_category` | string \| null | No | Predicted category |
+  | `scores` | object | No | Defaults to `{}` |
+  | `payload` | object | No | Defaults to `{}` |
+
+  ## Responses
+  - `200 OK`: `{ "item": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `401 Unauthorized` (`UNAUTHORIZED`)
+}

@@ -1,0 +1,49 @@
+meta {
+  name: Submit Report Evidence
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/v1/reports/:id/evidence
+  body: json
+  auth: none
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+body:json {
+  {
+    "jalan_landmark": "Depan RS Borromeus, Jl. Ir. H. Juanda",
+    "observed_date": "2026-12-16",
+    "note": "Lubang jalan masih belum diperbaiki dan tergenang air saat hujan sore ini.",
+    "attachment_bob": null,
+    "attachment_label": null
+  }
+}
+
+docs {
+  # Submit Report Evidence
+
+  Submits a citizen supplementary evidence contribution (`type = evidence`, initial `status = pending`) for moderation by a Verifier.
+
+  ## Content Types Supported
+  - `application/json` (shown above)
+  - `multipart/form-data`: accepts `note`, optional `jalan_landmark`, `observed_date` (`YYYY-MM-DD`), and file field `attachment` (or `file`).
+
+  ## Request Fields
+  | Field | Type | Required | Validation |
+  | --- | --- | --- | --- |
+  | `note` | string | Yes | Min 10 characters |
+  | `jalan_landmark` | string \| null | No | Max 255 characters |
+  | `observed_date` | string \| null | No | `YYYY-MM-DD` |
+  | `attachment_bob` | string \| null | No | Existing media key |
+  | `attachment_label` | string \| null | No | Display filename |
+
+  ## Responses
+  - `201 Created`: `{ "contribution": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `404 Not Found` (`REPORT_NOT_FOUND`)
+}

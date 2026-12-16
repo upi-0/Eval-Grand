@@ -1,0 +1,26 @@
+headers {
+  Accept: application/json
+}
+
+docs {
+  # Eval Grand — Core Backend API (`services/core`)
+
+  Canonical REST API for Eval Grand (Forum, Governance & Record Service) built with Hono, Drizzle ORM, and PostgreSQL.
+
+  ## Authentication Modes
+  - **Public**: No authentication required (`/health`, `/api/v1/overview`, `/api/v1/regencies*`, `/api/v1/reports*`, `/api/v1/needs-evidence*`, `/api/v1/scorecard*`, `/api/v1/audit-log`, `/api/v1/media/*`).
+  - **Session Auth (`OPD_RESPONDER`, `VERIFIER`, `ADMIN`)**: Obtain a session token via `POST /api/v1/auth/login` (automatically saved to `{{token}}` by the post-response script) and send it as `Authorization: Bearer {{token}}` or via the `eg_session` HTTP-only cookie.
+  - **Internal AI Service Auth**: Send `X-Internal-API-Key: {{internalApiKey}}` on `/api/v1/internal/ai/*`.
+
+  ## Standard Error Shape
+  All errors return JSON:
+  ```json
+  {
+    "error": {
+      "code": "ERROR_CODE",
+      "message": "Human-readable message",
+      "details": {}
+    }
+  }
+  ```
+}

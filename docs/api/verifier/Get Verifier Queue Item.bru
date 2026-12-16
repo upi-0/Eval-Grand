@@ -1,0 +1,35 @@
+meta {
+  name: Get Verifier Queue Item
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/verifier/queue/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # Get Verifier Queue Item
+
+  Returns full verification dossier for a report, including `raw_intakes` (`core.report_raw_intakes`) and `frames` (with `ocr_context` and resolved media `url`).
+
+  ## Auth & Role
+  - Role: `VERIFIER` (the only role permitted to read `report_raw_intakes`).
+
+  ## Path Parameters
+  - `id`: Report UUID or `public_id`.
+
+  ## Responses
+  - `200 OK`: `{ "report": { ... }, "raw_intakes": [ ... ], "frames": [ ... ] }`
+  - `404 Not Found` (`REPORT_NOT_FOUND`).
+}

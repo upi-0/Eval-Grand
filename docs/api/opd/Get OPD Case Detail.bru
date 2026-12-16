@@ -1,0 +1,39 @@
+meta {
+  name: Get OPD Case Detail
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/opd/cases/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # Get OPD Case Detail
+
+  Returns the OPD case dossier for a report assigned to the authenticated authority.
+
+  ## Privacy Guardrail
+  - Includes `frames[].ocr_context` for operational verification.
+  - **Never** queries or exposes `core.report_raw_intakes`.
+
+  ## Auth & Role
+  - Role: `OPD_RESPONDER`.
+
+  ## Path Parameters
+  - `id`: Report UUID or `public_id`.
+
+  ## Responses
+  - `200 OK`: `{ "case": { ... } }`
+  - `404 Not Found` (`CASE_NOT_FOUND`): Case not found or not assigned to this authority.
+}

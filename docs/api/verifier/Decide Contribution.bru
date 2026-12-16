@@ -1,0 +1,49 @@
+meta {
+  name: Decide Contribution
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/verifier/contributions/:id/decision
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: {{contributionId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "decision": "approve",
+    "reason": "Lampiran foto dan lokasi jalan sesuai dengan kejadian di lapangan."
+  }
+}
+
+docs {
+  # Decide Citizen Contribution
+
+  Approves or rejects a pending citizen contribution (`evidence`, `dispute`, or `needs_evidence_contribute`) and logs the moderation action in `core.audit_logs`.
+
+  ## Auth & Role
+  - Role: `VERIFIER`.
+
+  ## Path Parameters
+  - `id`: Contribution UUID.
+
+  ## Request Fields (`application/json`)
+  | Field | Type | Required | Validation |
+  | --- | --- | --- | --- |
+  | `decision` | `"approve" \| "reject"` | Yes | Moderation decision |
+  | `reason` | string | Yes | Min 5 characters |
+
+  ## Responses
+  - `200 OK`: `{ "contribution": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `404 Not Found`
+}

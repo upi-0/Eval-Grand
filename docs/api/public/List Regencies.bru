@@ -1,0 +1,36 @@
+meta {
+  name: List Regencies
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/regencies
+  body: none
+  auth: none
+}
+
+docs {
+  # List Regencies
+
+  Lists all regencies/cities (`KABUPATEN` / `KOTA`) ordered by pilot status then name, with published report counts.
+
+  ## Responses
+  - `200 OK`:
+    ```json
+    {
+      "items": [
+        {
+          "id": "uuid",
+          "slug": "kota-bandung",
+          "name": "Bandung",
+          "display_name": "Kota Bandung",
+          "regency_type": "KOTA",
+          "is_pilot": true,
+          "province": "Jawa Barat",
+          "published_count": 10
+        }
+      ]
+    }
+    ```
+}

@@ -1,0 +1,52 @@
+meta {
+  name: Submit OPD Resolution
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/opd/cases/:id/resolve
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "message": "Perbaikan jalan berlubang di Jl. Ir. H. Juanda telah selesai dilaksanakan dengan hotmix pada 17 Desember 2026.",
+    "proof_of_action_note": "Berita acara penyelesaian pekerjaan #BA-2026-1217.",
+    "proof_of_action_media_bob": null,
+    "procedural_status": null,
+    "registration_number": null
+  }
+}
+
+docs {
+  # Submit OPD Resolution Request
+
+  Submits an official resolution (`requestedResolution = true`) and enqueues an asynchronous AI quality audit.
+
+  ## Closure Guardrails
+  - If `sensitivity_tier === "sensitive_legal"`: both `procedural_status` and `registration_number` are **required** (`400 DUE_PROCESS_REQUIRED`).
+  - Otherwise: at least one of `proof_of_action_note` or `proof_of_action_media_bob` (or uploaded file) is **required**.
+
+  ## Content Types Supported
+  - `application/json`
+  - `multipart/form-data`: accepts `message`, `proof_of_action_note`, `procedural_status`, `registration_number`, and file field `proof_of_action_media` (or `file`).
+
+  ## Auth & Role
+  - Role: `OPD_RESPONDER`.
+
+  ## Responses
+  - `202 Accepted`: `{ "response": { ... }, "audit_status": "pending" }`
+  - `400 Bad Request` (`VALIDATION_ERROR` | `DUE_PROCESS_REQUIRED` | `PROOF_OF_ACTION_REQUIRED`)
+  - `403 Forbidden` (`AUTHORITY_NOT_ASSIGNED`)
+  - `404 Not Found` (`REPORT_NOT_FOUND`)
+}

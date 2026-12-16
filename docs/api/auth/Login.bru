@@ -1,0 +1,59 @@
+meta {
+  name: Login
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{adminEmail}}",
+    "password": "{{adminPassword}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 200 && res.body && res.body.token) {
+    bru.setEnvVar("token", res.body.token);
+  }
+}
+
+docs {
+  # Login
+
+  Authenticates a user (`ADMIN`, `VERIFIER`, or `OPD_RESPONDER`) and creates a session.
+  Sets the HTTP-only `eg_session` cookie and returns a Bearer `token` in JSON.
+
+  > **Bruno automation**: On `200 OK`, the post-response script automatically saves `res.body.token` into the active environment's `token` variable.
+
+  ## Request Body (`application/json`)
+  | Field | Type | Required | Description |
+  | --- | --- | --- | --- |
+  | `email` | string (email) | Yes | User email (case-insensitive) |
+  | `password` | string | Yes | Account password |
+
+  ## Responses
+  - `200 OK`:
+    ```json
+    {
+      "token": "<session-token>",
+      "expires_at": "2026-12-23T11:30:00.000Z",
+      "user": {
+        "id": "uuid",
+        "email": "admin@eval-grand.lowres.my.id",
+        "role": "ADMIN",
+        "display_label": "Admin Operasional",
+        "authority_id": null,
+        "authority_slug": null,
+        "authority_name": null
+      }
+    }
+    ```
+  - `400 Bad Request` (`VALIDATION_ERROR`): Invalid email or missing password.
+  - `401 Unauthorized` (`INVALID_CREDENTIALS`): Wrong email/password or inactive account.
+}

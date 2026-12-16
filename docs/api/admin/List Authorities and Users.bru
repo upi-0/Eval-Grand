@@ -1,0 +1,28 @@
+meta {
+  name: List Authorities and Users
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/authorities
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # List Authorities & Provisioned Users
+
+  Lists all authorities along with their associated OPD responder user accounts.
+
+  ## Auth & Role
+  - Role: `ADMIN`.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ] }`
+  - `401 Unauthorized` / `403 Forbidden`.
+}
