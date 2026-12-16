@@ -2,7 +2,7 @@
 #          nimper-proxy — Multi-threaded HTTP & HTTPS (MITM CONNECT) Forward Proxy Server
 #
 
-import std/[net, nativesockets, strutils, httpcore, locks, json, os, base64, sets]
+import std/[net, nativesockets, strutils, httpcore, locks, json, os, base64, sets, selectors, monotimes, tables]
 when defined(windows):
   import std/winlean
 else:
@@ -35,19 +35,41 @@ type
     body*: string
     keepAlive*: bool
 
+  ClientConnState = object
+    fd: SocketHandle
+    client: net.Socket          # Only populated while `isMitm == true`, owned strictly by `ownerWorkerId`
+    sslCtx: SslContext          # Owned strictly by `ownerWorkerId`
+    isMitm: bool
+    ownerWorkerId: int          # -1 for plain HTTP (any worker), >= 0 for MITM (owner worker only)
+    authority: string           # Owned strictly by `ownerWorkerId`
+    connectOverrides: RequestOverrides # Owned strictly by `ownerWorkerId`
+    deadlineMs: int64
+    expired: bool
+
   SocketQueue = object
     lock: Lock
     notEmpty: Cond
     notFull: Cond
-    buf: array[MaxSocketQueueCapacity, SocketHandle]
+    buf: array[MaxSocketQueueCapacity, ptr ClientConnState]
     head: int
     tail: int
     count: int
+    workerReady: seq[seq[ptr ClientConnState]]
+
+  KeepAliveReactor = object
+    lock: Lock
+    wakeEvent: SelectEvent
+    pendingParks: seq[ptr ClientConnState]
+    queue: ptr SocketQueue
+
+  ReactorThreadArgs = object
+    reactor: ptr KeepAliveReactor
 
   WorkerThreadArgs = object
     workerId: int
     cfg: ProxyConfig
     queue: ptr SocketQueue
+    reactor: ptr KeepAliveReactor
     shareHandle: PSH
 
 var logLock: Lock
@@ -114,17 +136,21 @@ proc toHexLower(n: int): string =
   for i in 0 ..< tmp.len:
     result[i] = tmp[tmp.len - 1 - i]
 
+proc nowMonoMs(): int64 {.inline.} =
+  getMonoTime().ticks div 1_000_000
+
 proc isClientDisconnected*(sock: net.Socket): bool =
   ## Non-blocking check whether the downstream client closed or reset the TCP connection.
-  ## Uses `selectRead(0)` + `recv(..., MSG_PEEK)` so pipelined requests are never consumed.
+  ## Uses `posix.poll()` + `recv(..., MSG_PEEK)` on POSIX (zero heap allocation, no 1024-FD limit)
+  ## so pipelined requests are never consumed.
   let fd = sock.getFd()
   if fd == osInvalidSocket:
     return true
-  var readFds = @[fd]
-  try:
-    if selectRead(readFds, 0) > 0:
-      var dummy: char = '\0'
-      when defined(windows):
+  when defined(windows):
+    var readFds = @[fd]
+    try:
+      if selectRead(readFds, 0) > 0:
+        var dummy: char = '\0'
         let n = winlean.recv(fd, addr dummy, 1, MSG_PEEK)
         if n == 0:
           return true
@@ -132,7 +158,20 @@ proc isClientDisconnected*(sock: net.Socket): bool =
           let err = osLastError().int32
           if err != WSAEWOULDBLOCK and err != WSAEINTR:
             return true
-      else:
+    except CatchableError:
+      return true
+  else:
+    var pfd = TPollfd(fd: cint(fd), events: POLLIN, revents: 0)
+    let rc = posix.poll(addr pfd, Tnfds(1), 0)
+    if rc < 0:
+      let err = osLastError().int32
+      if err != EINTR:
+        return true
+    elif rc > 0:
+      if (pfd.revents and (POLLERR or POLLHUP or POLLNVAL)) != 0:
+        return true
+      if (pfd.revents and POLLIN) != 0:
+        var dummy: char = '\0'
         let n = posix.recv(fd, addr dummy, 1, posix.MSG_PEEK)
         if n == 0:
           return true
@@ -140,9 +179,25 @@ proc isClientDisconnected*(sock: net.Socket): bool =
           let err = osLastError().int32
           if err != EWOULDBLOCK and err != EAGAIN and err != EINTR:
             return true
-  except CatchableError:
-    return true
   return false
+
+proc isSocketReadableNow(sock: net.Socket): bool {.inline.} =
+  ## Fast non-blocking check whether `sock` already has buffered bytes or kernel-readable data.
+  if sock.hasDataBuffered():
+    return true
+  let fd = sock.getFd()
+  if fd == osInvalidSocket:
+    return false
+  when defined(windows):
+    var readFds = @[fd]
+    try:
+      return selectRead(readFds, 0) > 0
+    except CatchableError:
+      return false
+  else:
+    var pfd = TPollfd(fd: cint(fd), events: POLLIN, revents: 0)
+    let rc = posix.poll(addr pfd, Tnfds(1), 0)
+    return rc > 0
 
 proc sendAll*(sock: net.Socket, data: pointer, totalLen: int): bool =
   ## Writes `totalLen` raw bytes from `data` to `sock` without heap copies or busy-spinning.
@@ -184,11 +239,21 @@ proc sendAll*(sock: net.Socket, data: pointer, totalLen: int): bool =
       inc(waitSlices)
       if waitSlices > maxWaitSlices:
         return false
-      var writeFds = @[fd]
-      try:
-        discard selectWrite(writeFds, 250)
-      except CatchableError:
-        return false
+      when defined(windows):
+        var writeFds = @[fd]
+        try:
+          discard selectWrite(writeFds, 250)
+        except CatchableError:
+          return false
+      else:
+        var pfd = TPollfd(fd: cint(fd), events: POLLOUT, revents: 0)
+        let rc = posix.poll(addr pfd, Tnfds(1), 250)
+        if rc < 0:
+          let perr = osLastError().int32
+          if perr != EINTR:
+            return false
+        elif rc > 0 and (pfd.revents and (POLLERR or POLLHUP or POLLNVAL)) != 0:
+          return false
       if isClientDisconnected(sock):
         return false
   return true
@@ -282,20 +347,25 @@ proc readBoundedExact(
   if length == 0:
     return rrOk
 
-  var buf = newString(min(BodyReadChunkSize, length))
+  let startLen = outBody.len
+  outBody.setLen(startLen + length)
+  var offset = 0
   var remaining = length
   while remaining > 0:
-    let toRead = min(buf.len, remaining)
+    let toRead = min(BodyReadChunkSize, remaining)
     var got = 0
     try:
-      got = sock.recv(addr buf[0], toRead, timeout = timeoutMs)
+      got = sock.recv(addr outBody[startLen + offset], toRead, timeout = timeoutMs)
     except TimeoutError:
+      outBody.setLen(startLen)
       return rrTimeout
     except CatchableError:
+      outBody.setLen(startLen)
       return rrBadRequest
     if got <= 0:
+      outBody.setLen(startLen)
       return rrBadRequest
-    outBody.add(buf[0 ..< got])
+    offset += got
     remaining -= got
   return rrOk
 
@@ -764,6 +834,7 @@ proc forwardViaNimper*(
   var headersSentToClient = false
   var useChunkedFraming = false
   var noBodyResponse = false
+  var chunkFrameBuf = ""
 
   let onHeadersCb = proc(head: StreamResponseHead): bool {.gcsafe.} =
     if isClientDisconnected(sock):
@@ -778,7 +849,8 @@ proc forwardViaNimper*(
 
     var upstreamContentLen = ""
     var upstreamContentEnc = ""
-    var connectionNominated = initHashSet[string]()
+    var hasConnNominated = false
+    var connectionNominated: HashSet[string]
     if head.headers != nil:
       for k, v in head.headers.pairs:
         let kl = k.toLowerAscii()
@@ -792,6 +864,9 @@ proc forwardViaNimper*(
           for tok in sv.split(','):
             let cleanTok = tok.strip().toLowerAscii()
             if cleanTok.len > 0:
+              if not hasConnNominated:
+                connectionNominated = initHashSet[string]()
+                hasConnNominated = true
               connectionNominated.incl(cleanTok)
 
     let isDecodedOnTheFly =
@@ -817,7 +892,7 @@ proc forwardViaNimper*(
         if kl in ["transfer-encoding", "content-length", "connection", "proxy-connection",
                   "keep-alive", "te", "trailer", "upgrade"]:
           continue
-        if kl in connectionNominated:
+        if hasConnNominated and kl in connectionNominated:
           continue
         if kl == "content-encoding" and nimperReq.httpContentDecoding:
           continue
@@ -850,14 +925,17 @@ proc forwardViaNimper*(
     if noBodyResponse or len <= 0:
       return true
     if useChunkedFraming:
-      let prefix = toHexLower(len) & "\r\n"
-      if not sendString(sock, prefix):
-        return false
-      if not sendAll(sock, data, len):
-        return false
-      if not sendString(sock, "\r\n"):
-        return false
-      return true
+      let prefix = toHexLower(len)
+      let totalFrameLen = prefix.len + 2 + len + 2
+      if chunkFrameBuf.len < totalFrameLen:
+        chunkFrameBuf.setLen(max(totalFrameLen, StreamBufferSize + 32))
+      copyMem(addr chunkFrameBuf[0], unsafeAddr prefix[0], prefix.len)
+      chunkFrameBuf[prefix.len] = '\r'
+      chunkFrameBuf[prefix.len + 1] = '\n'
+      copyMem(addr chunkFrameBuf[prefix.len + 2], data, len)
+      chunkFrameBuf[prefix.len + 2 + len] = '\r'
+      chunkFrameBuf[prefix.len + 2 + len + 1] = '\n'
+      return sendAll(sock, addr chunkFrameBuf[0], totalFrameLen)
     else:
       return sendAll(sock, data, len)
 
@@ -866,10 +944,12 @@ proc forwardViaNimper*(
 
   var resp: Response
   try:
-    # Always use stateless `performStreaming` attached to `globalShare` (with `shareCookies = false`)
-    # so per-handle in-memory libcurl cookies can never leak across different proxy clients.
-    discard session
-    resp = performStreaming(nimperReq, onHeadersCb, onChunkCb, onProgressCb)
+    # Reuse the worker's cookie-free `CURL*` handle (`session`) when provided so each worker
+    # keeps its own upstream connection pool and internal buffers without cross-client cookie leakage.
+    if session != nil and session.handle != nil:
+      resp = requestStreaming(session, nimperReq, onHeadersCb, onChunkCb, onProgressCb)
+    else:
+      resp = performStreaming(nimperReq, onHeadersCb, onChunkCb, onProgressCb)
   except CurlImpersonateError as e:
     if not headersSentToClient:
       logError("nimper error for " & targetUrl & ": " & e.msg)
@@ -891,190 +971,371 @@ proc forwardViaNimper*(
 
   return keepAlive
 
-proc handleConnectMitm(
-  client: net.Socket,
-  connectReq: ParsedHttpRequest,
-  cfg: ProxyConfig,
-  shareHandle: PSH
-) =
-  let (host, port, ok) = parseConnectAuthority(connectReq.rawTarget)
-  if not ok or host.len == 0 or not isValidHostTarget(host):
-    sendErrorResponse(client, 400, "Invalid CONNECT authority")
+proc destroyConnState(state: ptr ClientConnState) =
+  ## Must be called on `state.ownerWorkerId` if `state.isMitm` is true, or on any thread for POD plain HTTP state.
+  if state == nil:
     return
+  if state.isMitm:
+    if state.client != nil:
+      try: state.client.close() except CatchableError: discard
+    elif state.fd != osInvalidSocket:
+      try: state.fd.close() except CatchableError: discard
+    if state.sslCtx != nil:
+      try: state.sslCtx.destroyContext() except CatchableError: discard
+    reset(state[])
+  else:
+    if state.fd != osInvalidSocket:
+      try: state.fd.close() except CatchableError: discard
+  deallocShared(state)
 
-  let connectOverrides = extractOverridesFromHeaders(connectReq.headers)
-  let authority = formatAuthority(host, port, defaultPort = 443)
-  logInfo(cfg.verbose, "CONNECT " & authority & " (MITM TLS termination)")
-
-  var certPair: CertPair
-  try:
-    certPair = getOrCreateHostCert(cfg.caDir, host)
-  except CatchableError as e:
-    logError("Failed to generate MITM certificate for " & host & ": " & e.msg)
-    sendErrorResponse(client, 502, "Failed to establish TLS tunnel")
-    return
-
-  # Acknowledge the CONNECT tunnel
-  if not sendString(client, "HTTP/1.1 200 Connection Established\r\nProxy-Agent: nimper-proxy\r\n\r\n"):
-    return
-
-  var sslCtx: SslContext = nil
-  try:
-    sslCtx = createServerSslContext(certPair)
-    wrapConnectedSocket(sslCtx, client, handshakeAsServer, host)
-  except CatchableError as e:
-    logError("TLS handshake with client failed for " & host & ": " & e.msg)
-    if sslCtx != nil:
-      try: sslCtx.destroyContext() except CatchableError: discard
-    return
-
-  defer:
-    if sslCtx != nil:
-      try: sslCtx.destroyContext() except CatchableError: discard
-
-  # Serve one or more decrypted HTTP/1.1 requests inside the TLS tunnel
-  while true:
-    var innerReq: ParsedHttpRequest
-    let readStatus = readHttpRequest(client, innerReq, cfg.maxBodyBytes, cfg.clientReadTimeoutMs)
-    if readStatus != rrOk:
-      sendReadError(client, readStatus)
-      break
-    let (targetUrl, errStatus) = buildMitmTargetUrl(innerReq, authority)
-    if errStatus != 0 or targetUrl.len == 0:
-      if errStatus == 421:
-        sendErrorResponse(client, 421, "Misdirected Request: tunneled authority does not match CONNECT target")
-      else:
-        sendErrorResponse(client, 400, "Invalid or missing Host header in tunneled request")
-      break
-    var canKeepAlive = false
-    try:
-      canKeepAlive = forwardViaNimper(
-        client,
-        innerReq,
-        targetUrl,
-        cfg,
-        connectOverrides = connectOverrides,
-        keepAlive = innerReq.keepAlive,
-        shareHandle = shareHandle
-      )
-    except CatchableError:
-      break
-    if not canKeepAlive or not innerReq.keepAlive:
-      break
-
-proc handleClientSocket(
-  client: net.Socket,
-  cfg: ProxyConfig,
-  shareHandle: PSH
-) =
-  while true:
-    var req: ParsedHttpRequest
-    let readStatus = readHttpRequest(client, req, cfg.maxBodyBytes, cfg.clientReadTimeoutMs)
-    if readStatus != rrOk:
-      sendReadError(client, readStatus)
-      break
-
-    if not checkProxyAuth(req.headers, cfg.authCredentials):
-      sendProxyAuthRequired(client)
-      break
-
-    if req.httpMethod == "CONNECT":
-      handleConnectMitm(client, req, cfg, shareHandle)
-      break
-
-    # Built-in proxy health/status endpoint when accessed directly
-    if req.rawTarget == "/__nimper_proxy/status":
-      let body = """{"status":"ok","defaultTarget":""" & escapeJson(cfg.target) & ""","impersonateBuild":""" & $isImpersonateBuild() & "}\n"
-      let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " & $body.len & "\r\nConnection: close\r\n\r\n" & body
-      discard sendString(client, resp)
-      break
-
-    let targetUrl = buildTargetUrl(req, "http")
-    if targetUrl.len == 0:
-      sendErrorResponse(client, 400, "Missing target URL or Host header")
-      break
-
-    var canKeepAlive = false
-    try:
-      canKeepAlive = forwardViaNimper(
-        client,
-        req,
-        targetUrl,
-        cfg,
-        keepAlive = req.keepAlive,
-        shareHandle = shareHandle
-      )
-    except CatchableError:
-      break
-
-    if not canKeepAlive or not req.keepAlive:
-      break
-
-proc enqueueSocket(q: ptr SocketQueue, fd: SocketHandle) =
+proc enqueueConn(q: ptr SocketQueue, state: ptr ClientConnState) =
   acquire(q.lock)
+  if state.ownerWorkerId >= 0 and state.ownerWorkerId < q.workerReady.len:
+    q.workerReady[state.ownerWorkerId].add(state)
+    broadcast(q.notEmpty)
+    release(q.lock)
+    return
   while q.count >= MaxSocketQueueCapacity:
     wait(q.notFull, q.lock)
-  q.buf[q.tail] = fd
+  q.buf[q.tail] = state
   q.tail = (q.tail + 1) mod MaxSocketQueueCapacity
   inc(q.count)
   signal(q.notEmpty)
   release(q.lock)
 
-proc dequeueSocket(q: ptr SocketQueue): SocketHandle =
+proc dequeueConn(q: ptr SocketQueue, workerId: int): ptr ClientConnState =
   acquire(q.lock)
-  while q.count == 0:
+  while q.workerReady[workerId].len == 0 and q.count == 0:
     wait(q.notEmpty, q.lock)
-  result = q.buf[q.head]
-  q.head = (q.head + 1) mod MaxSocketQueueCapacity
-  dec(q.count)
-  signal(q.notFull)
+  if q.workerReady[workerId].len > 0:
+    result = q.workerReady[workerId][0]
+    q.workerReady[workerId].delete(0)
+  else:
+    result = q.buf[q.head]
+    q.head = (q.head + 1) mod MaxSocketQueueCapacity
+    dec(q.count)
+    signal(q.notFull)
   release(q.lock)
+
+proc parkKeepAliveConn(r: ptr KeepAliveReactor, state: ptr ClientConnState, timeoutMs: int) =
+  state.deadlineMs = nowMonoMs() + int64(timeoutMs)
+  acquire(r.lock)
+  r.pendingParks.add(state)
+  release(r.lock)
+  try:
+    r.wakeEvent.trigger()
+  except CatchableError:
+    discard
+
+proc retireParkedStateFromReactor(r: ptr KeepAliveReactor, st: ptr ClientConnState) =
+  ## Closes a plain-HTTP state directly on the reactor thread, or hands an expired MITM state
+  ## back to its owning worker thread so ORC ref-counted objects are destroyed on their creator thread.
+  if st.isMitm and st.ownerWorkerId >= 0:
+    st.expired = true
+    enqueueConn(r.queue, st)
+  else:
+    destroyConnState(st)
+
+proc keepAliveReactorProc(args: ReactorThreadArgs) {.thread.} =
+  ## Event-driven (epoll/kqueue) reactor that monitors idle keep-alive HTTP and HTTPS MITM
+  ## connections without pinning worker threads. Wakes connections onto `SocketQueue` as soon
+  ## as they become readable, and reaps idle connections past `clientReadTimeoutMs`.
+  {.cast(gcsafe).}:
+    let r = args.reactor
+    var sel = newSelector[ptr ClientConnState]()
+    sel.registerEvent(r.wakeEvent, nil)
+    var parkedFds = initTable[int, ptr ClientConnState]()
+
+    while true:
+      # 1. Drain newly parked connections from workers
+      var batch: seq[ptr ClientConnState] = @[]
+      acquire(r.lock)
+      if r.pendingParks.len > 0:
+        batch = move(r.pendingParks)
+        r.pendingParks = @[]
+      release(r.lock)
+
+      for st in batch:
+        let fd = st.fd
+        if fd == osInvalidSocket:
+          retireParkedStateFromReactor(r, st)
+          continue
+        let fdInt = int(fd)
+        try:
+          sel.registerHandle(fdInt, {Event.Read}, st)
+          parkedFds[fdInt] = st
+        except CatchableError:
+          retireParkedStateFromReactor(r, st)
+
+      # 2. Wait for readable sockets, wake event, or timeout sweep
+      let waitMs = if parkedFds.len > 0: 200 else: 1000
+      var ready: seq[ReadyKey]
+      try:
+        ready = sel.select(waitMs)
+      except CatchableError:
+        continue
+
+      for ev in ready:
+        if Event.User in ev.events:
+          continue
+        let fdInt = ev.fd
+        if fdInt in parkedFds:
+          let st = parkedFds[fdInt]
+          parkedFds.del(fdInt)
+          try:
+            sel.unregister(fdInt)
+          except CatchableError:
+            discard
+          if Event.Error in ev.events:
+            retireParkedStateFromReactor(r, st)
+          else:
+            enqueueConn(r.queue, st)
+
+      # 3. Sweep expired idle connections
+      if parkedFds.len > 0:
+        let nowMs = nowMonoMs()
+        var expired: seq[int] = @[]
+        for fdInt, st in parkedFds.pairs:
+          if nowMs >= st.deadlineMs:
+            expired.add(fdInt)
+        for fdInt in expired:
+          let st = parkedFds[fdInt]
+          parkedFds.del(fdInt)
+          try:
+            sel.unregister(fdInt)
+          except CatchableError:
+            discard
+          retireParkedStateFromReactor(r, st)
+
+proc upgradeConnectMitm(
+  state: ptr ClientConnState,
+  client: net.Socket,
+  connectReq: ParsedHttpRequest,
+  cfg: ProxyConfig,
+  workerId: int
+): bool =
+  ## Performs the CONNECT 200 acknowledgement and server-side TLS MITM handshake on `state`.
+  ## Transfers `client` ownership into `state` (owned strictly by `workerId`).
+  let (host, port, ok) = parseConnectAuthority(connectReq.rawTarget)
+  if not ok or host.len == 0 or not isValidHostTarget(host):
+    sendErrorResponse(client, 400, "Invalid CONNECT authority")
+    return false
+
+  let connectOverrides = extractOverridesFromHeaders(connectReq.headers)
+  let authority = formatAuthority(host, port, defaultPort = 443)
+  logInfo(cfg.verbose, "CONNECT " & authority & " (MITM TLS termination)")
+
+  var sslCtx: SslContext = nil
+  try:
+    sslCtx = getOrCreateServerSslContext(cfg.caDir, host)
+  except CatchableError as e:
+    logError("Failed to generate MITM certificate for " & host & ": " & e.msg)
+    sendErrorResponse(client, 502, "Failed to establish TLS tunnel")
+    return false
+
+  # Acknowledge the CONNECT tunnel
+  if not sendString(client, "HTTP/1.1 200 Connection Established\r\nProxy-Agent: nimper-proxy\r\n\r\n"):
+    try: sslCtx.destroyContext() except CatchableError: discard
+    return false
+
+  try:
+    wrapConnectedSocket(sslCtx, client, handshakeAsServer, host)
+  except CatchableError as e:
+    logError("TLS handshake with client failed for " & host & ": " & e.msg)
+    try: sslCtx.destroyContext() except CatchableError: discard
+    return false
+
+  state.client = client
+  state.sslCtx = sslCtx
+  state.isMitm = true
+  state.ownerWorkerId = workerId
+  state.authority = authority
+  state.connectOverrides = connectOverrides
+  return true
+
+proc processConnRequests(
+  state: ptr ClientConnState,
+  client: net.Socket,
+  cfg: ProxyConfig,
+  shareHandle: PSH,
+  workerSession: ImpersonateSession,
+  workerId: int
+): bool =
+  ## Processes one or more immediately available HTTP/1.1 requests on `client`.
+  ## Returns `true` if the connection is still alive and should be parked in the keep-alive reactor,
+  ## or `false` if the connection is finished and should be closed.
+  var firstIter = true
+  while true:
+    if not firstIter and not isSocketReadableNow(client):
+      # No more pipelined/immediate bytes; park in epoll reactor to free this worker thread
+      return true
+    firstIter = false
+
+    var req: ParsedHttpRequest
+    let readStatus = readHttpRequest(client, req, cfg.maxBodyBytes, cfg.clientReadTimeoutMs)
+    if readStatus != rrOk:
+      sendReadError(client, readStatus)
+      return false
+
+    if state.isMitm:
+      let (targetUrl, errStatus) = buildMitmTargetUrl(req, state.authority)
+      if errStatus != 0 or targetUrl.len == 0:
+        if errStatus == 421:
+          sendErrorResponse(client, 421, "Misdirected Request: tunneled authority does not match CONNECT target")
+        else:
+          sendErrorResponse(client, 400, "Invalid or missing Host header in tunneled request")
+        return false
+      var canKeepAlive = false
+      try:
+        canKeepAlive = forwardViaNimper(
+          client,
+          req,
+          targetUrl,
+          cfg,
+          connectOverrides = state.connectOverrides,
+          keepAlive = req.keepAlive,
+          session = workerSession,
+          shareHandle = shareHandle
+        )
+      except CatchableError:
+        return false
+      if not canKeepAlive or not req.keepAlive:
+        return false
+    else:
+      if not checkProxyAuth(req.headers, cfg.authCredentials):
+        sendProxyAuthRequired(client)
+        return false
+
+      if req.httpMethod == "CONNECT":
+        if not upgradeConnectMitm(state, client, req, cfg, workerId):
+          return false
+        # Immediately serve the first tunneled request if already readable, or park in reactor
+        if isSocketReadableNow(client):
+          continue
+        else:
+          return true
+
+      # Built-in proxy health/status endpoint when accessed directly
+      if req.rawTarget == "/__nimper_proxy/status":
+        let body = """{"status":"ok","defaultTarget":""" & escapeJson(cfg.target) & ""","impersonateBuild":""" & $isImpersonateBuild() & "}\n"
+        let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " & $body.len & "\r\nConnection: close\r\n\r\n" & body
+        discard sendString(client, resp)
+        return false
+
+      let targetUrl = buildTargetUrl(req, "http")
+      if targetUrl.len == 0:
+        sendErrorResponse(client, 400, "Missing target URL or Host header")
+        return false
+
+      var canKeepAlive = false
+      try:
+        canKeepAlive = forwardViaNimper(
+          client,
+          req,
+          targetUrl,
+          cfg,
+          keepAlive = req.keepAlive,
+          session = workerSession,
+          shareHandle = shareHandle
+        )
+      except CatchableError:
+        return false
+
+      if not canKeepAlive or not req.keepAlive:
+        return false
+
+proc createCookieFreeWorkerSession(shareHandle: PSH): ImpersonateSession =
+  ## Creates a persistent per-worker `CURL*` handle attached to `shareHandle` WITHOUT activating
+  ## libcurl's cookie engine (`OPT_COOKIEFILE` is never set), giving each worker its own
+  ## lock-free upstream connection pool with zero cross-client cookie leakage.
+  let h = easy_init()
+  if h == nil:
+    return nil
+  if shareHandle != nil:
+    discard easy_setopt(h, OPT_SHARE, shareHandle)
+  result = ImpersonateSession(handle: h, share: shareHandle)
 
 proc workerPoolProc(args: WorkerThreadArgs) {.thread.} =
   {.cast(gcsafe).}:
+    let workerSession = createCookieFreeWorkerSession(args.shareHandle)
+    defer:
+      if workerSession != nil:
+        workerSession.close()
+
     while true:
-      let fd = dequeueSocket(args.queue)
-      if fd == osInvalidSocket:
+      let state = dequeueConn(args.queue, args.workerId)
+      if state == nil:
         break
-      let client = newSocket(fd, buffered = true)
+      if state.expired:
+        destroyConnState(state)
+        continue
+
+      var localClient: net.Socket = nil
+      var keepParked = false
       try:
-        try:
-          client.setSockOpt(OptNoDelay, true)
-        except CatchableError:
-          discard
-        applyClientSocketTimeouts(client, args.cfg.clientReadTimeoutMs)
-        handleClientSocket(client, args.cfg, args.shareHandle)
+        if state.isMitm:
+          localClient = state.client
+        else:
+          localClient = newSocket(state.fd, buffered = true)
+          try:
+            localClient.setSockOpt(OptNoDelay, true, level = cint(IPPROTO_TCP))
+          except CatchableError:
+            discard
+          applyClientSocketTimeouts(localClient, args.cfg.clientReadTimeoutMs)
+
+        keepParked = processConnRequests(
+          state, localClient, args.cfg, args.shareHandle, workerSession, args.workerId
+        )
       except CatchableError as e:
         if args.cfg.verbose:
           logError("Worker exception: " & e.msg)
-      finally:
-        try:
-          client.close()
-        except CatchableError:
-          discard
+        keepParked = false
+
+      if keepParked and args.reactor != nil:
+        # For plain HTTP, `localClient` is dropped here on this thread without closing `state.fd`.
+        # For MITM, `state.client` remains owned by `args.workerId`.
+        parkKeepAliveConn(args.reactor, state, args.cfg.clientReadTimeoutMs)
+      else:
+        if not state.isMitm and localClient != nil:
+          try: localClient.close() except CatchableError: discard
+          state.fd = osInvalidSocket
+        destroyConnState(state)
 
 proc runProxyServer*(cfg: ProxyConfig) =
-  ## Initializes `nimper`, the MITM Root CA, a cross-worker `CURLSH*` cache, and a bounded
-  ## pre-allocated worker thread pool, then dispatches incoming proxy connections via a queue.
+  ## Initializes `nimper`, the MITM Root CA, a cross-worker `CURLSH*` DNS/TLS cache,
+  ## an epoll/kqueue keep-alive reactor, and a bounded pre-allocated worker thread pool.
   validateProxyConfig(cfg)
   ensureGlobalInit()
   discard ensureRootCa(cfg.caDir)
 
+  # Share DNS cache and TLS session tickets across workers; each worker keeps its own
+  # lock-free upstream connection pool on its persistent `CURL*` handle (avoiding
+  # `CURL_LOCK_DATA_CONNECT` contention/races under high concurrency).
   let globalShare = newImpersonateShare(
     shareDns = true,
     shareSslSession = true,
-    shareConnect = true,
+    shareConnect = false,
     shareCookies = false
   )
   defer:
     globalShare.close()
 
+  let numWorkers = max(2, cfg.workerThreads)
+
   var queuePtr = cast[ptr SocketQueue](allocShared0(sizeof(SocketQueue)))
   initLock(queuePtr.lock)
   initCond(queuePtr.notEmpty)
   initCond(queuePtr.notFull)
+  queuePtr.workerReady = newSeq[seq[ptr ClientConnState]](numWorkers)
 
-  let numWorkers = max(2, cfg.workerThreads)
+  var reactorPtr = cast[ptr KeepAliveReactor](allocShared0(sizeof(KeepAliveReactor)))
+  initLock(reactorPtr.lock)
+  reactorPtr.wakeEvent = newSelectEvent()
+  reactorPtr.queue = queuePtr
+
+  var reactorThread: Thread[ReactorThreadArgs]
+  createThread(reactorThread, keepAliveReactorProc, ReactorThreadArgs(reactor: reactorPtr))
+
   var workers = newSeq[Thread[WorkerThreadArgs]](numWorkers)
   for i in 0 ..< numWorkers:
     createThread(
@@ -1084,6 +1345,7 @@ proc runProxyServer*(cfg: ProxyConfig) =
         workerId: i,
         cfg: cfg,
         queue: queuePtr,
+        reactor: reactorPtr,
         shareHandle: globalShare.handle
       )
     )
@@ -1097,7 +1359,7 @@ proc runProxyServer*(cfg: ProxyConfig) =
   logInfo(
     cfg.verbose,
     "Listening on " & cfg.bindAddr & ":" & $cfg.port &
-    " with " & $numWorkers & " pooled worker threads"
+    " with " & $numWorkers & " pooled worker threads + keep-alive reactor"
   )
 
   while true:
@@ -1111,4 +1373,7 @@ proc runProxyServer*(cfg: ProxyConfig) =
     if clientFd == osInvalidSocket:
       continue
 
-    enqueueSocket(queuePtr, clientFd)
+    let state = cast[ptr ClientConnState](allocShared0(sizeof(ClientConnState)))
+    state.fd = clientFd
+    state.ownerWorkerId = -1
+    enqueueConn(queuePtr, state)

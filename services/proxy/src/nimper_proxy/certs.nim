@@ -2,7 +2,7 @@
 #          nimper-proxy — MITM Certificate Authority & Leaf Certificate Manager
 #
 
-import std/[os, strutils, locks, net, openssl, times, algorithm]
+import std/[os, strutils, locks, net, openssl, times, algorithm, tables]
 when not defined(windows):
   import std/posix
 
@@ -38,6 +38,9 @@ const
   MaxCachedHostCerts* = 512
 
 {.pragma: lcrypto, cdecl, dynlib: DLLUtilName, importc.}
+{.pragma: lssl, cdecl, dynlib: DLLSSLName, importc.}
+
+proc SSL_CTX_up_ref(ctx: SslCtx): cint {.lssl.}
 
 proc BN_new(): BIGNUM {.lcrypto.}
 proc BN_free(a: BIGNUM) {.lcrypto.}
@@ -91,8 +94,85 @@ proc X509V3_EXT_nconf_nid(conf: PCONF, ctx: ptr X509V3_CTX, ext_nid: cint,
 proc X509_add_ext(x: PX509, ex: PX509_EXTENSION, loc: cint): cint {.lcrypto.}
 proc X509_EXTENSION_free(a: PX509_EXTENSION) {.lcrypto.}
 
+type
+  CachedCaState = object
+    caCert: PX509
+    caPkey: EVP_PKEY
+    leafPkey: EVP_PKEY
+    caGen: uint64
+
+  CachedHostCert = object
+    pair: CertPair
+    notAfterUnix: int64
+    caGen: uint64
+    lastTick: uint64
+    rawSslCtx: SslCtx
+
 var certLock: Lock
 initLock(certLock)
+
+var caCache = initTable[string, CachedCaState]()
+var hostCertCache = initTable[string, CachedHostCert]()
+var globalCaGen: uint64 = 1
+var lruClock: uint64 = 0
+
+proc makeHostCacheKey(caDir, cleanHost: string): string {.inline.} =
+  result = newStringOfCap(caDir.len + 1 + cleanHost.len)
+  result.add(caDir)
+  result.add('\0')
+  result.add(cleanHost)
+
+proc freeCaState(st: var CachedCaState) =
+  if not st.caCert.isNil:
+    X509_free(st.caCert)
+    st.caCert = nil
+  if not st.caPkey.isNil:
+    EVP_PKEY_free(st.caPkey)
+    st.caPkey = nil
+  if not st.leafPkey.isNil:
+    EVP_PKEY_free(st.leafPkey)
+    st.leafPkey = nil
+
+proc invalidateCaDirCacheLocked(caDir: string) =
+  ## Clears all in-memory CA and host leaf cert / SSL_CTX cache entries for `caDir`.
+  ## Caller must hold `certLock`.
+  {.cast(gcsafe).}:
+    if caDir in caCache:
+      var st = caCache[caDir]
+      freeCaState(st)
+      caCache.del(caDir)
+    let prefix = caDir & "\0"
+    var toDelete: seq[string] = @[]
+    for k in hostCertCache.keys:
+      if k.startsWith(prefix):
+        toDelete.add(k)
+    for k in toDelete:
+      let entry = hostCertCache[k]
+      if not entry.rawSslCtx.isNil:
+        SslCtxFree(entry.rawSslCtx)
+      hostCertCache.del(k)
+
+proc evictMemoryHostCacheLocked(caDir: string, maxEntries: int) =
+  ## Evicts the least-recently-used in-memory host cert entries for `caDir` when full.
+  ## Caller must hold `certLock`.
+  if maxEntries <= 0:
+    return
+  {.cast(gcsafe).}:
+    let prefix = caDir & "\0"
+    var count = 0
+    var oldestKey = ""
+    var oldestTick = high(uint64)
+    for k, v in hostCertCache.pairs:
+      if k.startsWith(prefix):
+        inc count
+        if v.lastTick < oldestTick:
+          oldestTick = v.lastTick
+          oldestKey = k
+    if count >= maxEntries and oldestKey.len > 0:
+      let entry = hostCertCache[oldestKey]
+      if not entry.rawSslCtx.isNil:
+        SslCtxFree(entry.rawSslCtx)
+      hostCertCache.del(oldestKey)
 
 proc openSslErrorMsg(context: string): string =
   var errs: seq[string] = @[]
@@ -394,6 +474,7 @@ proc ensureRootCa*(caDir: string): CertPair =
   let caCert = caDir / "ca.crt"
 
   if not (fileExists(caKey) and fileExists(caCert)):
+    invalidateCaDirCacheLocked(caDir)
     # Generate 2048-bit RSA CA private key and self-signed Root CA cert valid for 10 years
     let pkey = generateRsaKey(2048)
     defer: EVP_PKEY_free(pkey)
@@ -440,100 +521,159 @@ proc ensureRootCa*(caDir: string): CertPair =
   # Also ensure a shared leaf private key exists so per-domain cert generation is fast
   let leafKey = caDir / "leaf.key"
   if not fileExists(leafKey):
+    invalidateCaDirCacheLocked(caDir)
     let pkey = generateRsaKey(2048)
     defer: EVP_PKEY_free(pkey)
     writeSecretFile(leafKey, pkeyToPem(pkey))
   else:
     restrictSecretFilePermissions(leafKey)
 
+  # Pre-populate in-memory CA/leaf key cache so subsequent host cert generation avoids disk I/O
+  {.cast(gcsafe).}:
+    if caDir notin caCache:
+      inc globalCaGen
+      caCache[caDir] = CachedCaState(
+        caCert: loadCert(caCert),
+        caPkey: loadPrivateKey(caKey),
+        leafPkey: loadPrivateKey(leafKey),
+        caGen: globalCaGen
+      )
+
   result = CertPair(certPath: caCert, keyPath: caKey)
+
+proc ensureCaStateLoadedLocked(caDir: string): ptr CachedCaState =
+  ## Ensures `caCache[caDir]` is populated with parsed OpenSSL handles. Caller holds `certLock`.
+  {.cast(gcsafe).}:
+    if caDir notin caCache:
+      inc globalCaGen
+      caCache[caDir] = CachedCaState(
+        caCert: loadCert(caDir / "ca.crt"),
+        caPkey: loadPrivateKey(caDir / "ca.key"),
+        leafPkey: loadPrivateKey(caDir / "leaf.key"),
+        caGen: globalCaGen
+      )
+    result = addr caCache[caDir]
+
+proc getOrCreateHostCertLocked(
+  caDir: string,
+  cleanHost: string,
+  maxCachedCerts: int
+): ptr CachedHostCert =
+  ## Core cached lookup/generator. Caller must hold `certLock`.
+  {.cast(gcsafe).}:
+    let cacheKey = makeHostCacheKey(caDir, cleanHost)
+    let nowUnix = getTime().toUnix()
+
+    # Fast path: in-memory cache hit (zero disk I/O, zero PEM parse, zero X509_verify)
+    if cacheKey in hostCertCache and caDir in caCache:
+      let caGen = caCache[caDir].caGen
+      let entryPtr = addr hostCertCache[cacheKey]
+      if entryPtr.caGen == caGen and nowUnix < entryPtr.notAfterUnix - 60:
+        inc lruClock
+        entryPtr.lastTick = lruClock
+        return entryPtr
+      else:
+        if not entryPtr.rawSslCtx.isNil:
+          SslCtxFree(entryPtr.rawSslCtx)
+        hostCertCache.del(cacheKey)
+
+    let caState = ensureCaStateLoadedLocked(caDir)
+    let safeName = sanitizeHostFilename(cleanHost)
+    let hostsDir = caDir / "hosts"
+
+    createDir(hostsDir)
+    restrictDirPermissions(hostsDir)
+    let leafKey = caDir / "leaf.key"
+    let leafCert = hostsDir / (safeName & ".crt")
+    let caCertPath = caDir / "ca.crt"
+
+    if fileExists(leafCert) and fileExists(leafKey) and isCachedLeafCertValid(leafCert, caCertPath):
+      evictMemoryHostCacheLocked(caDir, maxCachedCerts)
+      inc lruClock
+      hostCertCache[cacheKey] = CachedHostCert(
+        pair: CertPair(certPath: leafCert, keyPath: leafKey),
+        notAfterUnix: nowUnix + 820 * int64(SECONDS_PER_DAY),
+        caGen: caState.caGen,
+        lastTick: lruClock,
+        rawSslCtx: nil
+      )
+      return addr hostCertCache[cacheKey]
+
+    evictOldHostCerts(hostsDir, maxCachedCerts)
+    evictMemoryHostCacheLocked(caDir, maxCachedCerts)
+
+    let cert = X509_new()
+    if cert.isNil:
+      raiseCertError("X509_new failed")
+    defer: X509_free(cert)
+
+    if X509_set_version(cert, 2) != 1:
+      raiseCertError("X509_set_version failed")
+    setRandomSerial(cert)
+
+    if X509_gmtime_adj(X509_getm_notBefore(cert), -60).isNil:
+      raiseCertError("X509_gmtime_adj(notBefore) failed")
+    if X509_gmtime_adj(X509_getm_notAfter(cert), 825 * SECONDS_PER_DAY).isNil:
+      raiseCertError("X509_gmtime_adj(notAfter) failed")
+
+    if X509_set_pubkey(cert, caState.leafPkey) != 1:
+      raiseCertError("X509_set_pubkey failed")
+
+    let cnHost = if cleanHost.len <= 64: cleanHost else: "nimper-proxy.local"
+    let subj = X509_get_subject_name(cert)
+    if subj.isNil:
+      raiseCertError("X509_get_subject_name failed")
+    addNameEntry(subj, "C", "US")
+    addNameEntry(subj, "O", "Nimper Proxy")
+    addNameEntry(subj, "CN", cnHost)
+
+    let issuerName = X509_get_subject_name(caState.caCert)
+    if issuerName.isNil:
+      raiseCertError("X509_get_subject_name(caCert) failed")
+    if X509_set_issuer_name(cert, issuerName) != 1:
+      raiseCertError("X509_set_issuer_name failed")
+
+    let sanEntry =
+      if isIpAddress(cleanHost):
+        "IP:" & cleanHost
+      else:
+        "DNS:" & cleanHost & ",DNS:*." & cleanHost
+
+    addX509Ext(cert, caState.caCert, "authorityKeyIdentifier", "keyid,issuer")
+    addX509Ext(cert, caState.caCert, "basicConstraints", "CA:FALSE")
+    addX509Ext(cert, caState.caCert, "keyUsage", "digitalSignature, keyEncipherment")
+    addX509Ext(cert, caState.caCert, "extendedKeyUsage", "serverAuth")
+    addX509Ext(cert, caState.caCert, "subjectAltName", sanEntry)
+
+    if X509_sign(cert, caState.caPkey, EVP_sha256()) <= 0:
+      raiseCertError("X509_sign failed")
+
+    writeFile(leafCert, x509ToPem(cert))
+    inc lruClock
+    hostCertCache[cacheKey] = CachedHostCert(
+      pair: CertPair(certPath: leafCert, keyPath: leafKey),
+      notAfterUnix: nowUnix + 824 * int64(SECONDS_PER_DAY),
+      caGen: caState.caGen,
+      lastTick: lruClock,
+      rawSslCtx: nil
+    )
+    return addr hostCertCache[cacheKey]
 
 proc getOrCreateHostCert*(
   caDir: string,
   host: string,
   maxCachedCerts: int = MaxCachedHostCerts
 ): CertPair =
-  ## Returns the path to a signed leaf certificate and key for `host`, generating and
-  ## caching it on disk if it does not already exist or is expired/invalid.
+  ## Returns the path to a signed leaf certificate and key for `host`, using an
+  ## in-memory LRU cache backed by disk.
   let cleanHost = host.strip().toLowerAscii()
   if not isValidHostTarget(cleanHost):
     raise newException(CertError, "Invalid host target for MITM certificate")
 
-  let safeName = sanitizeHostFilename(cleanHost)
-  let hostsDir = caDir / "hosts"
-
   acquire(certLock)
   defer: release(certLock)
-
-  createDir(hostsDir)
-  restrictDirPermissions(hostsDir)
-  let leafKey = caDir / "leaf.key"
-  let leafCert = hostsDir / (safeName & ".crt")
-  let caKeyPath = caDir / "ca.key"
-  let caCertPath = caDir / "ca.crt"
-
-  if fileExists(leafCert) and fileExists(leafKey) and isCachedLeafCertValid(leafCert, caCertPath):
-    return CertPair(certPath: leafCert, keyPath: leafKey)
-
-  evictOldHostCerts(hostsDir, maxCachedCerts)
-
-  let caCert = loadCert(caCertPath)
-  defer: X509_free(caCert)
-
-  let caPkey = loadPrivateKey(caKeyPath)
-  defer: EVP_PKEY_free(caPkey)
-
-  let leafPkey = loadPrivateKey(leafKey)
-  defer: EVP_PKEY_free(leafPkey)
-
-  let cert = X509_new()
-  if cert.isNil:
-    raiseCertError("X509_new failed")
-  defer: X509_free(cert)
-
-  if X509_set_version(cert, 2) != 1:
-    raiseCertError("X509_set_version failed")
-  setRandomSerial(cert)
-
-  if X509_gmtime_adj(X509_getm_notBefore(cert), -60).isNil:
-    raiseCertError("X509_gmtime_adj(notBefore) failed")
-  if X509_gmtime_adj(X509_getm_notAfter(cert), 825 * SECONDS_PER_DAY).isNil:
-    raiseCertError("X509_gmtime_adj(notAfter) failed")
-
-  if X509_set_pubkey(cert, leafPkey) != 1:
-    raiseCertError("X509_set_pubkey failed")
-
-  let cnHost = if cleanHost.len <= 64: cleanHost else: "nimper-proxy.local"
-  let subj = X509_get_subject_name(cert)
-  if subj.isNil:
-    raiseCertError("X509_get_subject_name failed")
-  addNameEntry(subj, "C", "US")
-  addNameEntry(subj, "O", "Nimper Proxy")
-  addNameEntry(subj, "CN", cnHost)
-
-  let issuerName = X509_get_subject_name(caCert)
-  if issuerName.isNil:
-    raiseCertError("X509_get_subject_name(caCert) failed")
-  if X509_set_issuer_name(cert, issuerName) != 1:
-    raiseCertError("X509_set_issuer_name failed")
-
-  let sanEntry =
-    if isIpAddress(cleanHost):
-      "IP:" & cleanHost
-    else:
-      "DNS:" & cleanHost & ",DNS:*." & cleanHost
-
-  addX509Ext(cert, caCert, "authorityKeyIdentifier", "keyid,issuer")
-  addX509Ext(cert, caCert, "basicConstraints", "CA:FALSE")
-  addX509Ext(cert, caCert, "keyUsage", "digitalSignature, keyEncipherment")
-  addX509Ext(cert, caCert, "extendedKeyUsage", "serverAuth")
-  addX509Ext(cert, caCert, "subjectAltName", sanEntry)
-
-  if X509_sign(cert, caPkey, EVP_sha256()) <= 0:
-    raiseCertError("X509_sign failed")
-
-  writeFile(leafCert, x509ToPem(cert))
-  result = CertPair(certPath: leafCert, keyPath: leafKey)
+  let entryPtr = getOrCreateHostCertLocked(caDir, cleanHost, maxCachedCerts)
+  result = entryPtr.pair
 
 proc createServerSslContext*(certPair: CertPair): SslContext =
   ## Creates an OpenSSL server context using the leaf certificate and private key.
@@ -543,3 +683,31 @@ proc createServerSslContext*(certPair: CertPair): SslContext =
     certFile = certPair.certPath,
     keyFile = certPair.keyPath
   )
+
+proc getOrCreateServerSslContext*(
+  caDir: string,
+  host: string,
+  maxCachedCerts: int = MaxCachedHostCerts
+): SslContext =
+  ## Returns a thread-local `SslContext` backed by an atomically refcounted (`SSL_CTX_up_ref`)
+  ## cached OpenSSL `SSL_CTX*`, avoiding repeated disk reads and PEM parsing per CONNECT.
+  let cleanHost = host.strip().toLowerAscii()
+  if not isValidHostTarget(cleanHost):
+    raise newException(CertError, "Invalid host target for MITM certificate")
+
+  var rawCtx: SslCtx = nil
+  block:
+    acquire(certLock)
+    defer: release(certLock)
+    let entryPtr = getOrCreateHostCertLocked(caDir, cleanHost, maxCachedCerts)
+    if entryPtr.rawSslCtx.isNil:
+      let tmpCtx = createServerSslContext(entryPtr.pair)
+      if SSL_CTX_up_ref(tmpCtx.context) == 1:
+        entryPtr.rawSslCtx = tmpCtx.context
+      return tmpCtx
+    if SSL_CTX_up_ref(entryPtr.rawSslCtx) == 1:
+      rawCtx = entryPtr.rawSslCtx
+    else:
+      return createServerSslContext(entryPtr.pair)
+
+  result = SslContext(context: rawCtx)
