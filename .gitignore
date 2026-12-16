@@ -7,4 +7,5 @@ dev
 __pycache__
 apps/web/dist
 apps/web/public/demo-media
+services/core/dist
 tsconfig.tsbuildinfo

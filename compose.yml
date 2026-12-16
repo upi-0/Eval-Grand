@@ -25,6 +25,38 @@ x-crawler-base: &crawler-base
     YT_DLP_PROXY: ${YT_DLP_PROXY:-}
   restart: unless-stopped
 
+x-core-base: &core-base
+  image: eval-grand-core:latest
+  build:
+    context: ./services/core
+    dockerfile: Dockerfile
+  init: true
+  environment:
+    DATABASE_URL: postgresql://${POSTGRES_USER:-eval_grand}:${POSTGRES_PASSWORD:-eval_grand_dev}@postgres:5432/${POSTGRES_DB:-eval_grand}
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+    RABBITMQ_HEARTBEAT: ${RABBITMQ_HEARTBEAT:-600}
+    RABBITMQ_CONNECT_RETRIES: ${RABBITMQ_CONNECT_RETRIES:-15}
+    RABBITMQ_RETRY_DELAY: ${RABBITMQ_RETRY_DELAY:-2.0}
+    CORE_RMQ_EXCHANGE: ${CORE_RMQ_EXCHANGE:-core}
+    CORE_RMQ_REPORT_ROUTING_KEY: ${CORE_RMQ_REPORT_ROUTING_KEY:-report}
+    CORE_RMQ_AUDIT_RESULT_ROUTING_KEY: ${CORE_RMQ_AUDIT_RESULT_ROUTING_KEY:-audit_authority_message}
+    AI_EXCHANGE: ${AI_EXCHANGE:-ai}
+    AI_AUDIT_AUTHORITY_ROUTING_KEY: ${AI_AUDIT_AUTHORITY_ROUTING_KEY:-audit_authority_message}
+    APP_DOMAIN: ${CORE_APP_DOMAIN:-eval-grand.lowres.my.id}
+    CORE_APP_DOMAIN: ${CORE_APP_DOMAIN:-eval-grand.lowres.my.id}
+    CORE_CORS_ORIGIN: ${CORE_CORS_ORIGIN:-http://localhost:5173}
+    CORE_INTERNAL_API_KEY: ${CORE_INTERNAL_API_KEY:-change-me-internal-ai-key}
+    CORE_SESSION_TTL_HOURS: ${CORE_SESSION_TTL_HOURS:-168}
+    CORE_SESSION_COOKIE_NAME: ${CORE_SESSION_COOKIE_NAME:-eg_session}
+    CORE_COOKIE_SECURE: ${CORE_COOKIE_SECURE:-false}
+    HF_REPO: ${HF_REPO:-}
+    CORE_UPLOAD_DIR: /app/uploads
+    CORE_MAX_UPLOAD_MB: ${CORE_MAX_UPLOAD_MB:-10}
+    CORE_PORT: ${CORE_PORT:-3000}
+    CORE_SLA_SWEEP_INTERVAL_MS: ${CORE_SLA_SWEEP_INTERVAL_MS:-60000}
+  restart: unless-stopped
+
 services:
   proxy:
     build: ./services/proxy
@@ -86,6 +118,57 @@ services:
     deploy:
       replicas: 1      
 
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-eval_grand}
+      POSTGRES_USER: ${POSTGRES_USER:-eval_grand}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eval_grand_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eval_grand} -d ${POSTGRES_DB:-eval_grand}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  core-migrate:
+    <<: *core-base
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["node", "dist/db/migrate.js"]
+
+  core-api:
+    <<: *core-base
+    ports:
+      - "${CORE_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      core-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - core_uploads:/app/uploads
+    command: ["node", "dist/entries/web.js"]
+
+  core-consumer:
+    <<: *core-base
+    depends_on:
+      postgres:
+        condition: service_healthy
+      core-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    command: ["node", "dist/entries/consumer.js"]
+
   crawler-fulfill:
     <<: *crawler-base
     command: ["--routes", "fulfill"]
@@ -94,3 +177,5 @@ services:
 
 volumes:
   rabbitmq_data:
+  postgres_data:
+  core_uploads:
