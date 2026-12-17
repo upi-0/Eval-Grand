@@ -226,8 +226,10 @@ class ValidationRepository:
             "payload": post.to_crawler_dict(),
         }
         data = self._request("PUT", "/first-validate", json_body=body)
+        key = "item" if "item" in data.keys() else "record"
+        
         assert data is not None
-        return StoredPostRecord.from_dict(data["record"])
+        return StoredPostRecord.from_dict(data[key])
 
     def update_second_validate(
         self,
@@ -250,8 +252,10 @@ class ValidationRepository:
             "thumbnail_bob": thumbnail_bob,
         }
         data = self._request("PATCH", "/second-validate", json_body=body)
+        key = "item" if "item" in data.keys() else "record"
+
         assert data is not None
-        return StoredPostRecord.from_dict(data["record"])
+        return StoredPostRecord.from_dict(data[key])
 
     def list_by_status(self, status: str, limit: int = 100) -> list[StoredPostRecord]:
         data = self._request("GET", "", params={"status": status, "limit": limit})

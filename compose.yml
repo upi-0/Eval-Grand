@@ -146,7 +146,7 @@ services:
   core-api:
     <<: *core-base
     ports:
-      - "${CORE_PORT:-3000}:3000"
+      - "${CORE_PORT:-3000}:${CORE_PORT:-3000}"
     depends_on:
       postgres:
         condition: service_healthy
