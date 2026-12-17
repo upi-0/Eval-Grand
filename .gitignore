@@ -1,8 +1,13 @@
 .sessionid
 services/ai/data/*
-
 .venv
 .env
-
+node_modules
 dev
 __pycache__
+apps/web/dist
+apps/web/public/demo-media
+services/core/dist
+tsconfig.tsbuildinfo
+session*.json
+*.tsbuildinfo

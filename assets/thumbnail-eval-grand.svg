@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none" role="img" aria-labelledby="thumbTitle thumbDesc">
+  <title id="thumbTitle">Eval Grand — Social &amp; Hackathon Thumbnail</title>
+  <desc id="thumbDesc">Thumbnail 1200x630 Eval Grand berlatar Deep Maritime Navy Cheval Grand dengan emblem kupu-kupu putih-teal-emas, slogan No Viral Still Justice, dan pratinjau kartu audit AI.</desc>
+
+  <defs>
+    <linearGradient id="thumbBg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E1D40" />
+      <stop offset="55%" stop-color="#1E3872" />
+      <stop offset="100%" stop-color="#142959" />
+    </linearGradient>
+
+    <radialGradient id="thumbTealGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(960 280) scale(460 380)">
+      <stop offset="0%" stop-color="#64C3C1" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#64C3C1" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#64C3C1" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="thumbGoldGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(180 540) scale(340 260)">
+      <stop offset="0%" stop-color="#E8B931" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#E8B931" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="thumbTealBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#64C3C1" />
+      <stop offset="100%" stop-color="#9BE3E1" />
+    </linearGradient>
+
+    <filter id="thumbCardShadow" x="-15%" y="-15%" width="135%" height="140%">
+      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#060D21" flood-opacity="0.45" />
+    </filter>
+
+    <pattern id="navyGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#64C3C1" fill-opacity="0.14" />
+    </pattern>
+
+    <!-- Light-on-Navy Butterfly Emblem (512x512 space) -->
+    <g id="emblemLight">
+      <g fill="#FFFFFF">
+        <path d="M 216 231 C 162 186 106 161 58 155 C 48 154 42 148 40 138 C 37 128 35 118 34 109 C 29 81 44 64 70 70 C 144 87 199 149 224 224 C 226 231 221 235 216 231 Z" />
+        <path d="M 296 231 C 350 186 406 161 454 155 C 464 154 470 148 472 138 C 475 128 477 118 478 109 C 483 81 468 64 442 70 C 368 87 313 149 288 224 C 286 231 291 235 296 231 Z" />
+        <path d="M 213 278 C 221 277 225 281 225 289 C 227 329 230 369 215 410 C 205 433 182 442 164 430 C 130 406 101 360 94 318 C 90 294 99 277 119 280 C 150 285 184 284 213 278 Z" />
+        <path d="M 299 278 C 291 277 287 281 287 289 C 285 329 282 369 297 410 C 307 433 330 442 348 430 C 382 406 411 360 418 318 C 422 294 413 277 393 280 C 362 285 328 284 299 278 Z" />
+      </g>
+      <g fill="#64C3C1">
+        <path d="M 62 171 C 112 178 166 202 219 243 C 225 248 224 259 214 261 C 191 266 167 264 145 255 C 98 236 67 207 51 181 C 47 174 53 170 62 171 Z" />
+        <path d="M 450 171 C 400 178 346 202 293 243 C 287 248 288 259 298 261 C 321 266 345 264 367 255 C 414 236 445 207 461 181 C 465 174 459 170 450 171 Z" />
+      </g>
+      <g fill="#E8B931">
+        <path d="M 256 94 C 261 117 272 128 291 133 C 272 138 261 149 256 172 C 251 149 240 138 221 133 C 240 128 251 117 256 94 Z" />
+        <path d="M 256 184 C 268 206 275 229 275 254 C 275 294 265 356 256 422 C 247 356 237 294 237 254 C 237 229 244 206 256 184 Z" />
+      </g>
+    </g>
+  </defs>
+
+  <!-- Background Layer -->
+  <rect width="1200" height="630" fill="url(#thumbBg)" />
+  <rect width="1200" height="630" fill="url(#navyGrid)" />
+  <rect width="1200" height="630" fill="url(#thumbTealGlow)" />
+  <rect width="1200" height="630" fill="url(#thumbGoldGlow)" />
+
+  <!-- Decorative Sweeping Wing Watermark -->
+  <g opacity="0.08" transform="translate(620, -90) scale(1.5)">
+    <use href="#emblemLight" />
+  </g>
+  <circle cx="960" cy="315" r="290" stroke="#64C3C1" stroke-width="1.2" stroke-dasharray="6 8" opacity="0.28" />
+
+  <!-- Cheval Grand Sailor Trim Borders -->
+  <rect x="0" y="0" width="1200" height="8" fill="#64C3C1" />
+  <rect x="0" y="622" width="1200" height="8" fill="#E8B931" />
+  <rect x="0" y="616" width="1200" height="6" fill="#FFFFFF" opacity="0.9" />
+
+  <!-- Left Focal Typography & Brand Lockup -->
+  <g transform="translate(72, 74)">
+    <!-- Category Pill -->
+    <rect width="318" height="36" rx="18" fill="#234182" stroke="#64C3C1" stroke-width="1.3" />
+    <path d="M 24 10 C 25.2 14.5 27.5 16.8 32 18 C 27.5 19.2 25.2 21.5 24 26 C 22.8 21.5 20.5 19.2 16 18 C 20.5 16.8 22.8 14.5 24 10 Z" fill="#E8B931" />
+    <text x="42" y="23" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="700" fill="#E6F6F5" letter-spacing="1">AI PUBLIC ACCOUNTABILITY</text>
+
+    <!-- Main Emblem + Wordmark -->
+    <g transform="translate(0, 74)">
+      <use href="#emblemLight" transform="scale(0.22)" />
+      <text x="132" y="74" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="68" font-weight="800" fill="#FFFFFF" letter-spacing="-2">Eval Grand</text>
+      <rect x="134" y="92" width="142" height="5" rx="2.5" fill="#E8B931" />
+    </g>
+
+    <!-- Punchy Tagline -->
+    <text x="2" y="264" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="38" font-weight="800" fill="#64C3C1" letter-spacing="-0.8">No Viral, Still Justice.</text>
+
+    <text x="2" y="310" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="20" font-weight="500" fill="#DCE6F5">Jembatan AI antara keluhan warga di media sosial</text>
+    <text x="2" y="340" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="20" font-weight="500" fill="#DCE6F5">dengan tindak lanjut Pemda &amp; APH secara transparan.</text>
+
+    <!-- 3 Key Pillar Badges -->
+    <g transform="translate(0, 392)">
+      <rect width="176" height="44" rx="22" fill="#172E61" stroke="#64C3C1" stroke-width="1.2" />
+      <text x="24" y="27" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">4-Dimensi AI Gate</text>
+
+      <rect x="190" width="172" height="44" rx="22" fill="#172E61" stroke="#64C3C1" stroke-width="1.2" />
+      <text x="214" y="27" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">Dual-View Forum</text>
+
+      <rect x="376" width="166" height="44" rx="22" fill="#172E61" stroke="#E8B931" stroke-width="1.2" />
+      <text x="400" y="27" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#F5D36C">AI SLA Scorecard</text>
+    </g>
+  </g>
+
+  <!-- Right Floating High-Contrast UI Preview Card -->
+  <g transform="translate(744, 108)" filter="url(#thumbCardShadow)">
+    <rect width="388" height="408" rx="24" fill="#FFFFFF" />
+    <!-- Top Teal Accent Header -->
+    <path d="M 0 24 C 0 11 11 0 24 0 L 364 0 C 377 0 388 11 388 24 L 388 68 L 0 68 Z" fill="#F2F8F9" />
+    <line x1="0" y1="68" x2="388" y2="68" stroke="#D8EAEB" stroke-width="1.2" />
+
+    <circle cx="28" cy="34" r="6" fill="#64C3C1" />
+    <text x="44" y="39" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="700" fill="#1E3872">#EG-2041 • AI VERIFIED</text>
+    <rect x="272" y="20" width="92" height="28" rx="14" fill="#FEF5D6" stroke="#E8B931" stroke-width="1" />
+    <text x="287" y="38.5" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="800" fill="#8C6507">SKOR 92</text>
+
+    <!-- Inside Card Content -->
+    <g transform="translate(26, 92)">
+      <text x="0" y="14" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="800" fill="#1E3872">Laporan Non-Viral Diprioritaskan</text>
+      <text x="0" y="38" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="500" fill="#64748B">Hanya 2 likes di X, tapi berdampak keselamatan</text>
+
+      <!-- Signal Transformation Box -->
+      <rect y="58" width="336" height="72" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2" />
+      <text x="18" y="84" font-family="'JetBrains Mono', Consolas, monospace" font-size="11" font-weight="700" fill="#64748B">PII REDACTION</text>
+      <text x="18" y="108" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="15" font-weight="800" fill="#237574">Identitas Aman ✓</text>
+
+      <line x1="172" y1="72" x2="172" y2="116" stroke="#E2E8F0" stroke-width="1.2" />
+
+      <text x="190" y="84" font-family="'JetBrains Mono', Consolas, monospace" font-size="11" font-weight="700" fill="#64748B">ROUTING OPD</text>
+      <text x="190" y="108" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="15" font-weight="800" fill="#1E3872">Dinas PUPR →</text>
+
+      <!-- Mini OPD Scorecard Bars -->
+      <text x="0" y="164" font-family="'JetBrains Mono', Consolas, monospace" font-size="11.5" font-weight="700" fill="#1E3872">SCORECARD AKUNTABILITAS SLA</text>
+
+      <text x="0" y="192" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#334155">Dinas PUPR</text>
+      <rect x="108" y="182" width="184" height="10" rx="5" fill="#E6F0F5" />
+      <rect x="108" y="182" width="162" height="10" rx="5" fill="url(#thumbTealBar)" />
+      <text x="302" y="192" font-family="'JetBrains Mono', Consolas, monospace" font-size="12" font-weight="700" fill="#1E3872">88%</text>
+
+      <text x="0" y="224" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#334155">Dishub Kota</text>
+      <rect x="108" y="214" width="184" height="10" rx="5" fill="#E6F0F5" />
+      <rect x="108" y="214" width="136" height="10" rx="5" fill="#1E3872" />
+      <text x="302" y="224" font-family="'JetBrains Mono', Consolas, monospace" font-size="12" font-weight="700" fill="#1E3872">74%</text>
+
+      <text x="0" y="256" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#334155">Dinas LH</text>
+      <rect x="108" y="246" width="184" height="10" rx="5" fill="#E6F0F5" />
+      <rect x="108" y="246" width="112" height="10" rx="5" fill="#E8B931" />
+      <text x="302" y="256" font-family="'JetBrains Mono', Consolas, monospace" font-size="12" font-weight="700" fill="#8C6507">61%</text>
+
+      <!-- Bottom Immutable Audit Footer -->
+      <rect y="278" width="336" height="32" rx="10" fill="#1E3872" />
+      <text x="18" y="298" font-family="'JetBrains Mono', Consolas, monospace" font-size="11" font-weight="600" fill="#64C3C1">✦ AI AUDIT:</text>
+      <text x="98" y="298" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#FFFFFF">Respon normatif ditolak otomatis</text>
+    </g>
+  </g>
+</svg>

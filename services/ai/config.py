@@ -27,6 +27,8 @@ class RabbitMQConfig:
     fulfill_routing_key: str = "fulfill"
     core_exchange: str = "core"
     core_report_routing_key: str = "report"
+    core_audit_result_routing_key: str = "audit_authority_message"
+    audit_authority_routing_key: str = "audit_authority_message"
 
     @classmethod
     def from_env(cls) -> "RabbitMQConfig":
@@ -41,6 +43,12 @@ class RabbitMQConfig:
             fulfill_routing_key=os.getenv("AI_CRAWLER_FULFILL_ROUTING_KEY") or "fulfill",
             core_exchange=os.getenv("AI_CORE_EXCHANGE") or "core",
             core_report_routing_key=os.getenv("AI_CORE_REPORT_ROUTING_KEY") or "report",
+            core_audit_result_routing_key=(
+                os.getenv("AI_CORE_AUDIT_RESULT_ROUTING_KEY") or "audit_authority_message"
+            ),
+            audit_authority_routing_key=(
+                os.getenv("AI_AUDIT_AUTHORITY_ROUTING_KEY") or "audit_authority_message"
+            ),
         )
 
 
@@ -79,6 +87,7 @@ class FirstValidateCriteriaConfig:
     min_thumbnail_match: float = 0.35
     min_location_context: float = 0.5
     require_location_in_caption: bool = False
+    max_incident_age_days: int = 3
 
     @classmethod
     def from_env(cls) -> "FirstValidateCriteriaConfig":
@@ -90,19 +99,30 @@ class FirstValidateCriteriaConfig:
             require_location_in_caption=_parse_bool(
                 os.getenv("AI_FIRST_VALIDATE_REQUIRE_LOCATION"), default=False
             ),
+            max_incident_age_days=max(0, int(os.getenv("AI_MAX_INCIDENT_AGE_DAYS") or "3")),
         )
 
 
 @dataclass(frozen=True)
 class StorageConfig:
-    db_path: str = "services/ai/data/validation.sqlite3"
+    core_api_base_url: str = "http://localhost:3000"
+    core_internal_api_key: str = ""
+    core_api_timeout: float = 15.0
+    core_api_max_retries: int = 2
+    core_api_retry_backoff: float = 0.5
     bob_max_retries: int = 2
     bob_retry_backoff: float = 0.5
 
     @classmethod
     def from_env(cls) -> "StorageConfig":
         return cls(
-            db_path=os.getenv("AI_DB_PATH") or "services/ai/data/validation.sqlite3",
+            core_api_base_url=(
+                os.getenv("CORE_API_BASE_URL") or "http://localhost:3000"
+            ).strip().rstrip("/"),
+            core_internal_api_key=(os.getenv("CORE_INTERNAL_API_KEY") or "").strip(),
+            core_api_timeout=float(os.getenv("CORE_API_TIMEOUT") or "15.0"),
+            core_api_max_retries=int(os.getenv("CORE_API_MAX_RETRIES") or "2"),
+            core_api_retry_backoff=float(os.getenv("CORE_API_RETRY_BACKOFF") or "0.5"),
             bob_max_retries=int(os.getenv("AI_BOB_MAX_RETRIES") or "2"),
             bob_retry_backoff=float(os.getenv("AI_BOB_RETRY_BACKOFF") or "0.5"),
         )

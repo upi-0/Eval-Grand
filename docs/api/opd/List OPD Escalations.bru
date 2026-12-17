@@ -1,0 +1,27 @@
+meta {
+  name: List OPD Escalations
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/v1/opd/escalations
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # List OPD SLA Escalations
+
+  Lists up to 100 SLA escalation records for the authenticated authority, ordered by `escalated_at DESC`.
+
+  ## Auth & Role
+  - Role: `OPD_RESPONDER`.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ] }`
+}

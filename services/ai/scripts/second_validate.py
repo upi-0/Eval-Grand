@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Optional
 
 from pika.channel import Channel
@@ -14,6 +15,7 @@ from ..config import AIConfig
 from ..criteria import (
     build_second_validate_questions,
     build_second_validate_state,
+    check_date_recency,
     evaluate_second_validate_gate,
     extract_second_validate_priority,
 )
@@ -43,9 +45,12 @@ def _get_defaults() -> tuple[AIConfig, ValidationRepository, OsintHarness, Decis
     if _DEFAULT_CONFIG is None:
         _DEFAULT_CONFIG = AIConfig.from_env()
     if _DEFAULT_REPO is None:
-        _DEFAULT_REPO = ValidationRepository(db_path=_DEFAULT_CONFIG.storage.db_path)
+        _DEFAULT_REPO = ValidationRepository.from_config(_DEFAULT_CONFIG.storage)
     if _DEFAULT_HARNESS is None:
-        _DEFAULT_HARNESS = OsintHarness(config=_DEFAULT_CONFIG.agy)
+        _DEFAULT_HARNESS = OsintHarness(
+            config=_DEFAULT_CONFIG.agy,
+            max_incident_age_days=_DEFAULT_CONFIG.first_validate.max_incident_age_days,
+        )
     if _DEFAULT_CLIENT is None:
         _DEFAULT_CLIENT = DecisionClient(config=_DEFAULT_CONFIG.decision)
     return _DEFAULT_CONFIG, _DEFAULT_REPO, _DEFAULT_HARNESS, _DEFAULT_CLIENT
@@ -124,6 +129,7 @@ def process_second_validate(
     repo: ValidationRepository,
     osint_harness: OsintHarness,
     decision_client: DecisionClient,
+    now: Optional[datetime] = None,
 ) -> SecondValidateOutcome:
     """Pilar 2B Second Validate workflow: Harness (agy) -> Decision (Jev 1.14) -> Gate -> Core."""
     try:
@@ -134,25 +140,25 @@ def process_second_validate(
         elif isinstance(raw_body, dict):
             raw_dict = dict(raw_body)
         else:
-            logger.warning("[second_validate] Skipping unsupported payload type: %s", type(raw_body).__name__)
+            logger.warning("Skipping unsupported payload type: %s", type(raw_body).__name__)
             return SecondValidateOutcome(ack=True, skipped_reason="malformed_json")
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        logger.warning("[second_validate] Skipping malformed JSON payload: %s", exc)
+        logger.warning("Skipping malformed JSON payload: %s", exc)
         return SecondValidateOutcome(ack=True, skipped_reason="malformed_json")
 
     if not isinstance(raw_dict, dict):
-        logger.warning("[second_validate] Skipping non-object JSON payload: %s", type(raw_dict).__name__)
+        logger.warning("Skipping non-object JSON payload: %s", type(raw_dict).__name__)
         return SecondValidateOutcome(ack=True, skipped_reason="malformed_json")
 
     try:
         post = PostPayload.model_validate(raw_dict)
     except ValidationError as exc:
-        logger.warning("[second_validate] Skipping invalid PostPayload: %s", exc)
+        logger.warning("Skipping invalid PostPayload: %s", exc)
         return SecondValidateOutcome(ack=True, skipped_reason="invalid_payload")
 
     url = (post.url or "").strip()
     if not url:
-        logger.warning("[second_validate] Skipping post with missing/empty url")
+        logger.warning("Skipping post with missing/empty url")
         return SecondValidateOutcome(ack=True, skipped_reason="missing_url")
 
     post.url = url
@@ -162,11 +168,44 @@ def process_second_validate(
     existing = repo.get_by_url(url)
     if existing is not None and existing.stage == "second_validate":
         logger.info(
-            "[second_validate] Skipping already-validated 2B post url=%s (status=%s)",
+            "Skipping already-validated 2B post url=%s (status=%s)",
             url,
             existing.status,
         )
         return SecondValidateOutcome(ack=True, skipped_reason="duplicate")
+
+    max_age_days = config.first_validate.max_incident_age_days
+    taken_ok, taken_age_reason, _ = check_date_recency(
+        post.taken_at,
+        max_age_days=max_age_days,
+        now=now,
+        require_date=False,
+        label="post taken_at",
+    )
+    if not taken_ok:
+        reject_reason = f"Rejected: {taken_age_reason}"
+        logger.info(
+            "Rejecting outdated post in 2B before OSINT url=%s (%s)",
+            url,
+            reject_reason,
+        )
+        repo.update_second_validate(
+            url,
+            status="reject",
+            scores_or_result={
+                "post_url": url,
+                "source": source,
+                "taken_at": post.taken_at,
+                "is_recent_incident": False,
+                "publishing_decision": "reject",
+                "decision_reason": reject_reason,
+            },
+            payload=post.to_crawler_dict(),
+            reason=reject_reason,
+            source=source,
+            thumbnail_bob=post.thumbnail_bob,
+        )
+        return SecondValidateOutcome(ack=True, skipped_reason="outdated")
 
     first_validation = _resolve_first_validation(post, existing)
 
@@ -174,7 +213,7 @@ def process_second_validate(
     try:
         harness_out = osint_harness.extract(post)
     except AgyHarnessError as exc:
-        logger.error("[second_validate] OSINT harness failed for %s: %s", url, exc)
+        logger.error("OSINT harness failed for %s: %s", url, exc)
         return SecondValidateOutcome(ack=False, requeue=True)
 
     extraction = harness_out.extraction
@@ -196,7 +235,7 @@ def process_second_validate(
         )
     except DecisionAPIError as exc:
         logger.error(
-            "[second_validate] Decision API error for %s (transient=%s): %s",
+            "Decision API error for %s (transient=%s): %s",
             url,
             exc.transient,
             exc,
@@ -207,12 +246,26 @@ def process_second_validate(
     publishing_decision, decision_reason = evaluate_second_validate_gate(
         extraction,
         priority_breakdown,
+        max_age_days=max_age_days,
+        now=now,
+        taken_at=post.taken_at,
     )
 
     total_duration = round(time.monotonic() - t0, 3)
 
+    extraction_data = extraction.model_dump()
+    date_ok, _, _ = check_date_recency(
+        extraction.date,
+        max_age_days=max_age_days,
+        now=now,
+        require_date=True,
+        label="incident date",
+    )
+    if not date_ok:
+        extraction_data["is_recent_incident"] = False
+
     second_result = SecondValidateResult(
-        **extraction.model_dump(),
+        **extraction_data,
         post_url=url,
         source=source,
         priority_score=priority_breakdown.priority_score,
@@ -295,6 +348,13 @@ def callback(
             exchange=config.rabbitmq.core_exchange,
             routing_key=config.rabbitmq.core_report_routing_key,
             body=json.dumps(outcome.forwarded_payload),
+        )
+        logger.info(
+            "Published CoreReportPayload for url=%s decision=%s to %s/%s",
+            outcome.result.post_url if outcome.result else "unknown",
+            outcome.result.publishing_decision if outcome.result else "unknown",
+            config.rabbitmq.core_exchange,
+            config.rabbitmq.core_report_routing_key,
         )
 
     if outcome.ack:

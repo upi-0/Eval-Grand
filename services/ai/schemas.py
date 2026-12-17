@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ConfidenceLevel = Literal["low", "medium", "high"]
+RegencyType = Literal["KOTA", "KABUPATEN"]
 
 IncidentCategory = Literal[
     "Bencana Alam",
@@ -98,14 +100,63 @@ class FirstValidateResult(BaseModel):
     raw_answers: dict[str, Any] = Field(default_factory=dict)  # Decision (raw API response)
 
 
+_KOTA_PREFIX_RE = re.compile(r"^(?:kota\s+administrasi|kota)\s+", re.IGNORECASE)
+_KABUPATEN_PREFIX_RE = re.compile(
+    r"^(?:kabupaten\s+administrasi|kabupaten|kab\.?)\s+", re.IGNORECASE
+)
+
+
 class LocationInfo(BaseModel):
     """Verified Indonesian location hierarchy extracted by OSINT Harness."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kecamatan: str = ""  # Harness (verified kecamatan without prefix, or "")
     provinsi: str = ""  # Harness (verified provinsi without prefix, or "")
+    regency: str = ""  # Harness (verified Kabupaten/Kota bare name without prefix, or "")
+    type: Optional[RegencyType] = None  # Harness (KOTA | KABUPATEN, or None when unconfirmed)
+    kecamatan: str = ""  # Harness (verified kecamatan without prefix, or "")
     jalan: str = ""  # Harness (verified road name/corridor, or "")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_regency_and_type(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+
+        out = dict(data)
+        raw_regency = out.get("regency")
+        raw_type = out.get("type")
+
+        inferred_type: Optional[str] = None
+        if isinstance(raw_regency, str):
+            cleaned = raw_regency.strip()
+            if _KOTA_PREFIX_RE.match(cleaned):
+                inferred_type = "KOTA"
+                cleaned = _KOTA_PREFIX_RE.sub("", cleaned).strip()
+            elif _KABUPATEN_PREFIX_RE.match(cleaned):
+                inferred_type = "KABUPATEN"
+                cleaned = _KABUPATEN_PREFIX_RE.sub("", cleaned).strip()
+            out["regency"] = cleaned
+
+        if isinstance(raw_type, str):
+            upper_type = raw_type.strip().upper()
+            if not upper_type:
+                out["type"] = inferred_type
+            elif upper_type in {"KOTA", "KABUPATEN"}:
+                out["type"] = upper_type
+            elif upper_type in {"KAB", "KAB."}:
+                out["type"] = "KABUPATEN"
+            else:
+                out["type"] = raw_type.strip()
+        elif raw_type is None and inferred_type is not None:
+            out["type"] = inferred_type
+
+        if not (out.get("regency") or "").strip():
+            out["regency"] = ""
+            if out.get("type") in {None, "", "KOTA", "KABUPATEN"}:
+                out["type"] = None
+
+        return out
 
 
 class AuthorityInfo(BaseModel):
@@ -185,3 +236,37 @@ class CoreReportPayload(BaseModel):
     post: dict[str, Any]  # Crawler (PostInformation dict without duplicate validations)
     validations: ValidationsEnvelope  # Merged 2A + 2B validations
     osint: OsintMetadata  # Metadata (Model used, OSINT execution date, duration, counts)
+
+
+class AuditAuthorityMessageRequest(BaseModel):
+    """Async OPD response audit job published by `services/core` to `ai.audit_authority_message`."""
+
+    response_id: str
+    report_id: str
+    public_id: str
+    authority_id: str
+    authority_name: str
+    sensitivity_tier: Literal["public_service", "sensitive_legal", "needs_evidence"] = "public_service"
+    report_context: str = ""
+    message: str
+    proof_of_action_note: Optional[str] = None
+    proof_of_action_media_bob: Optional[str] = None
+    procedural_status: Optional[str] = None
+    registration_number: Optional[str] = None
+    requested_resolution: bool = False
+
+
+class AuditAuthorityMessageResult(BaseModel):
+    """Async OPD response audit result published by `services/ai` to `core.audit_authority_message`."""
+
+    response_id: str
+    report_id: str
+    authority_id: str
+    requested_resolution: bool = False
+    audit_status: Literal["completed", "failed"]
+    audit_is_substantive: Optional[bool] = None
+    audit_label: Optional[str] = None
+    audit_missing_elements: list[str] = Field(default_factory=list)
+    audit_explanation: Optional[str] = None
+    audit_model: Optional[str] = None
+    scores: dict[str, Any] = Field(default_factory=dict)

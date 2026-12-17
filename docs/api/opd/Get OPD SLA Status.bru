@@ -1,0 +1,27 @@
+meta {
+  name: Get OPD SLA Status
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/v1/opd/sla
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # Get OPD SLA Status
+
+  Returns the authority's scorecard and all active (unresolved) assigned cases (`on_track`, `approaching`, `normative`, `overdue`, `disputed`), ordered by `sla_deadline_at ASC`.
+
+  ## Auth & Role
+  - Role: `OPD_RESPONDER`.
+
+  ## Responses
+  - `200 OK`: `{ "scorecard": { ... }, "active_cases": [ ... ] }`
+}

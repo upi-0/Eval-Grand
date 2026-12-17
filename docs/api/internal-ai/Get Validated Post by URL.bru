@@ -1,0 +1,37 @@
+meta {
+  name: Get Validated Post by URL
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/internal/ai/validated-posts/by-url?url={{postUrl}}
+  body: none
+  auth: none
+}
+
+params:query {
+  url: {{postUrl}}
+}
+
+headers {
+  X-Internal-API-Key: {{internalApiKey}}
+}
+
+docs {
+  # Get Validated Post by URL (Internal)
+
+  Retrieves a single AI-validated post record by its canonical source URL.
+
+  ## Auth
+  - Header: `X-Internal-API-Key: {{internalApiKey}}`.
+
+  ## Query Parameters
+  - `url` (required): Source post URL.
+
+  ## Responses
+  - `200 OK`: `{ "item": { ... } }`
+  - `400 Bad Request` (`MISSING_URL`): Query parameter `url` is missing.
+  - `401 Unauthorized` (`UNAUTHORIZED`)
+  - `404 Not Found` (`NOT_FOUND`)
+}

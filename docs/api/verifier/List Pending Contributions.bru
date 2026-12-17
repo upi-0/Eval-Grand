@@ -1,0 +1,28 @@
+meta {
+  name: List Pending Contributions
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v1/verifier/contributions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # List Pending Citizen Contributions
+
+  Lists up to 100 citizen contributions (`evidence`, `dispute`, `needs_evidence_contribute`) with `status = pending`, ordered by `created_at ASC`.
+
+  ## Auth & Role
+  - Role: `VERIFIER`.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ], "total": 3 }`
+    - Each item includes raw contribution fields plus additive `report_public_id` (nullable) and `attachment_url` (nullable resolved media URL).
+}

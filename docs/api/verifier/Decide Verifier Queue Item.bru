@@ -1,0 +1,46 @@
+meta {
+  name: Decide Verifier Queue Item
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/verifier/queue/:id/decision
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "decision": "approve",
+    "reason": "Bukti visual dan lokasi telah terverifikasi serta PII pelapor telah disamarkan."
+  }
+}
+
+docs {
+  # Decide Verifier Queue Item
+
+  Records the verifier's publishing decision and writes an immutable entry to `core.audit_logs`.
+
+  ## Auth & Role
+  - Role: `VERIFIER`.
+
+  ## Request Fields (`application/json`)
+  | Field | Type | Required | Values / Validation |
+  | --- | --- | --- | --- |
+  | `decision` | enum | Yes | `"approve"` (publishes as `auto_publish`), `"hold"` (`needs_more_evidence`), or `"reject"` (`reject`) |
+  | `reason` | string | Yes | Min 5 characters |
+
+  ## Responses
+  - `200 OK`: `{ "report": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `404 Not Found` (`REPORT_NOT_FOUND`)
+}

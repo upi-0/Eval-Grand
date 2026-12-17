@@ -1,0 +1,40 @@
+meta {
+  name: Submit Report Dispute
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/v1/reports/:id/dispute
+  body: json
+  auth: none
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+body:json {
+  {
+    "jalan_landmark": "Jl. Ir. H. Juanda KM 3",
+    "observed_date": "2026-12-16",
+    "note": "Status laporan dinyatakan selesai, namun perbaikan di lokasi belum tuntas dan aspal kembali rusak.",
+    "attachment_bob": null,
+    "attachment_label": null
+  }
+}
+
+docs {
+  # Submit Report Dispute
+
+  Submits a citizen dispute (`type = dispute`, initial `status = pending`) challenging an official response or resolution. Requires Verifier moderation.
+
+  ## Content Types Supported
+  - `application/json`
+  - `multipart/form-data`: accepts `note`, optional `jalan_landmark`, `observed_date` (`YYYY-MM-DD`), and file field `attachment` (or `file`).
+
+  ## Responses
+  - `201 Created`: `{ "contribution": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `404 Not Found` (`REPORT_NOT_FOUND`)
+}

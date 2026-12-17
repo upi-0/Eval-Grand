@@ -1,0 +1,64 @@
+meta {
+  name: Edit Verifier Queue Item
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/verifier/queue/:id
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: {{reportId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "provinsi": "Jawa Barat",
+    "regency": "Bandung",
+    "type": "KOTA",
+    "kecamatan": "Coblong",
+    "jalan": "Jl. Ir. H. Juanda",
+    "context": "Kerusakan jalan berlubang sedalam 20 cm di depan RS Borromeus yang membahayakan pengendara motor.",
+    "sensitivity_tier": "public_service",
+    "authorities": [
+      {
+        "name": "Dinas PUPR Kota Bandung",
+        "score": "high",
+        "confidence": "high"
+      }
+    ]
+  }
+}
+
+docs {
+  # Edit Verifier Queue Item
+
+  Updates location, PII-redacted context, sensitivity tier, or assigned authorities on a report prior to publishing decision. All fields are optional.
+
+  ## Auth & Role
+  - Role: `VERIFIER`.
+
+  ## Request Fields (`application/json`)
+  | Field | Type | Validation |
+  | --- | --- | --- |
+  | `provinsi` | string | Optional |
+  | `regency` | string | Optional |
+  | `type` | `"KOTA" \| "KABUPATEN" \| null` | Optional |
+  | `kecamatan` | string | Optional |
+  | `jalan` | string | Optional |
+  | `context` | string | Optional, min 10 chars |
+  | `sensitivity_tier` | `"public_service" \| "sensitive_legal" \| "needs_evidence"` | Optional |
+  | `authorities` | array of `{ name, score, confidence }` | Optional (`low \| medium \| high`) |
+
+  ## Responses
+  - `200 OK`: `{ "report": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `404 Not Found` (`REPORT_NOT_FOUND`)
+}

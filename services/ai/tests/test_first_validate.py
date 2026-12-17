@@ -6,6 +6,7 @@ import json
 import subprocess
 import unittest
 from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -38,8 +39,11 @@ from services.ai.media import (
     upload_thumbnail_to_bob,
 )
 from services.ai.schemas import OsintExtractionResult, PostPayload, SecondValidateResult
-from services.ai.scripts.first_validate import callback as first_validate_callback
-from services.ai.storage import ValidationRepository
+from services.ai.scripts.first_validate import (
+    callback as first_validate_callback,
+    process_first_validate,
+)
+from services.ai.storage import InMemoryValidationRepository
 from services.crawler.output import PostInformation
 
 
@@ -68,7 +72,7 @@ def _make_config(require_location: bool = False) -> AIConfig:
             min_location_context=0.5,
             require_location_in_caption=require_location,
         ),
-        storage=StorageConfig(db_path=":memory:", bob_max_retries=2, bob_retry_backoff=0.0),
+        storage=StorageConfig(bob_max_retries=2, bob_retry_backoff=0.0),
         agy=AgyConfig(binary="agy", model="gemini-pro", effort="medium", timeout_seconds=60),
     )
 
@@ -306,8 +310,8 @@ class TestMediaAndStorage(unittest.TestCase):
         passed_key = bob_instance.put.call_args.kwargs["key"]
         self.assertTrue(passed_key.endswith(".jpg"))
 
-    def test_sqlite_repository_crud(self) -> None:
-        repo = ValidationRepository(db_path=":memory:")
+    def test_in_memory_repository_crud(self) -> None:
+        repo = InMemoryValidationRepository()
         post = PostPayload(source="instagram", url="https://ig/p/1", caption="Jalan rusak")
         from services.ai.schemas import FirstValidateResult
 
@@ -340,7 +344,7 @@ class TestMediaAndStorage(unittest.TestCase):
 class TestFirstValidateRouter(unittest.TestCase):
     def setUp(self) -> None:
         self.cfg = _make_config()
-        self.repo = ValidationRepository(db_path=":memory:")
+        self.repo = InMemoryValidationRepository()
         self.ch = MagicMock()
         self.method = SimpleNamespace(delivery_tag=42)
         self.props = SimpleNamespace()
@@ -394,10 +398,11 @@ class TestFirstValidateRouter(unittest.TestCase):
         client.evaluate.return_value = self._matched_decision()
         upload_fn = MagicMock(return_value="bob-key-123.jpg")
 
+        recent_taken_at = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
         post = PostInformation(
             source="instagram",
             url="https://instagram.com/p/abc/",
-            taken_at="2026-12-12T10:00:00Z",
+            taken_at=recent_taken_at,
             caption="Jalan berlubang di Kecamatan Coblong",
             thumbnail_bob="https://cdn.example/img.jpg",
             metadata={"code": "abc"},
@@ -608,6 +613,70 @@ class TestFirstValidateRouter(unittest.TestCase):
         )
         self.ch.basic_nack.assert_called_once_with(42, requeue=True)
         self.assertFalse(self.repo.exists("https://instagram.com/p/transient/"))
+
+    def test_outdated_taken_at_rejected_before_jev_and_bob(self) -> None:
+        client = MagicMock(spec=DecisionClient)
+        fetch_fn = MagicMock()
+        upload_fn = MagicMock()
+        now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+
+        # 4 days old (> max 3 days) -> rejected immediately
+        old_body = json.dumps(
+            {
+                "source": "instagram",
+                "url": "https://instagram.com/p/old-post/",
+                "taken_at": "2026-12-13T10:00:00+00:00",
+                "caption": "Banjir parah di Jalan Sudirman",
+                "thumbnail_bob": "https://cdn.example/flood.jpg",
+            }
+        ).encode("utf-8")
+
+        outcome = process_first_validate(
+            old_body,
+            config=self.cfg,
+            repo=self.repo,
+            decision_client=client,
+            fetch_image_fn=fetch_fn,
+            upload_bob_fn=upload_fn,
+            now=now,
+        )
+        self.assertTrue(outcome.ack)
+        self.assertIsNone(outcome.forwarded_payload)
+        self.assertIsNotNone(outcome.result)
+        self.assertFalse(outcome.result.matched)
+        self.assertIn("Outdated", outcome.result.reason)
+        client.evaluate.assert_not_called()
+        fetch_fn.assert_not_called()
+        upload_fn.assert_not_called()
+
+        stored = self.repo.get_by_url("https://instagram.com/p/old-post/")
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored.status, "rejected")
+
+        # Exactly 3 days old -> still allowed to proceed
+        client.evaluate.return_value = self._matched_decision()
+        upload_fn.return_value = "bob-3d.jpg"
+        border_body = json.dumps(
+            {
+                "source": "instagram",
+                "url": "https://instagram.com/p/three-days-old/",
+                "taken_at": "2026-12-14T00:00:00+00:00",
+                "caption": "Jalan rusak parah di Coblong",
+                "thumbnail_bob": "https://cdn.example/road.jpg",
+            }
+        ).encode("utf-8")
+        outcome_ok = process_first_validate(
+            border_body,
+            config=self.cfg,
+            repo=self.repo,
+            decision_client=client,
+            fetch_image_fn=lambda _: self.thumb,
+            upload_bob_fn=upload_fn,
+            now=now,
+        )
+        self.assertTrue(outcome_ok.ack)
+        self.assertIsNotNone(outcome_ok.forwarded_payload)
+        self.assertTrue(outcome_ok.result.matched)
 
 
 class TestAgyHarness(unittest.TestCase):

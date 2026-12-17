@@ -1,0 +1,37 @@
+meta {
+  name: List Reports
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/v1/reports?limit=50
+  body: none
+  auth: none
+}
+
+params:query {
+  limit: 50
+  ~regency: {{regencySlug}}
+  ~kecamatan: {{kecamatanSlug}}
+  ~jalan: Dago
+  ~authority: {{authoritySlug}}
+}
+
+docs {
+  # List Published Reports
+
+  Lists published public reports (`publishing_decision = auto_publish`), ordered by `priority_score DESC, published_at DESC`.
+
+  ## Query Parameters
+  | Param | Type | Default | Description |
+  | --- | --- | --- | --- |
+  | `regency` | string | — | Optional regency slug filter |
+  | `kecamatan` | string | — | Optional kecamatan slug filter (requires `regency`) |
+  | `jalan` | string | — | Optional case-insensitive substring match on street name |
+  | `authority` | string | — | Optional authority slug filter (reports linked via `report_authorities`) |
+  | `limit` | integer | `50` | Max items to return (clamped to `1..100`) |
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ], "total": 10 }`
+}

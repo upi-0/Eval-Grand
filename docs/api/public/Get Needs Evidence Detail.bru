@@ -1,0 +1,28 @@
+meta {
+  name: Get Needs Evidence Detail
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/api/v1/needs-evidence/:item_id
+  body: none
+  auth: none
+}
+
+params:path {
+  item_id: {{needsEvidenceId}}
+}
+
+docs {
+  # Get Needs-Evidence Detail
+
+  Returns a single hydrated report in `needs_more_evidence` status, including `missing_evidence_hints`.
+
+  ## Path Parameters
+  - `item_id`: Report UUID or `public_id`.
+
+  ## Responses
+  - `200 OK`: `{ "item": { ... } }`
+  - `404 Not Found` (`ITEM_NOT_FOUND`).
+}

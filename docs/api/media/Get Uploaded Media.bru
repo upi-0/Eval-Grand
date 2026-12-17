@@ -1,0 +1,29 @@
+meta {
+  name: Get Uploaded Media
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/media/{{mediaPath}}
+  body: none
+  auth: none
+}
+
+docs {
+  # Get Uploaded Media
+
+  Serves locally uploaded files (citizen contribution attachments, OPD proof-of-action media) stored under `CORE_UPLOAD_DIR`.
+
+  ## Path Parameter
+  - Wildcard path after `/api/v1/media/` (an optional leading `local/` prefix is stripped automatically).
+  - Path traversal (`..`) and absolute paths are rejected with `400`.
+
+  ## Supported MIME Types
+  `.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.mp4`, `.webm`, `.pdf` (fallback: `application/octet-stream`).
+
+  ## Responses
+  - `200 OK`: Binary file stream with `Content-Type` and `Cache-Control: public, max-age=3600`.
+  - `400 Bad Request` (`INVALID_MEDIA_PATH`): Invalid or unsafe media path.
+  - `404 Not Found` (`MEDIA_NOT_FOUND`): File not found.
+}

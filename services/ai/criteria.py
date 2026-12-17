@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 from typing import Any, Literal, Optional
 
 from .config import FirstValidateCriteriaConfig
 from .decision.types import Choice, DecisionResponse, Noul, Question
 from .schemas import (
+    AuditAuthorityMessageRequest,
     FirstValidateScores,
     OsintExtractionResult,
     PostPayload,
@@ -29,6 +31,70 @@ COMPLAINT_CATEGORY_CRITERIA: dict[str, str] = {
         "political commentary without a concrete local incident, or spam."
     ),
 }
+
+
+def parse_iso_date(raw: Optional[str]) -> Optional[date]:
+    """Parse an ISO-8601 date (`YYYY-MM-DD`) or timestamp into a UTC calendar `date`."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+
+    if len(cleaned) == 10 and cleaned[4] == "-" and cleaned[7] == "-":
+        try:
+            return date.fromisoformat(cleaned)
+        except ValueError:
+            return None
+
+    normalized = cleaned[:-1] + "+00:00" if cleaned.endswith(("Z", "z")) else cleaned
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError:
+        # Fallback for timestamps with trailing text or date prefix
+        if len(cleaned) >= 10:
+            try:
+                return date.fromisoformat(cleaned[:10])
+            except ValueError:
+                return None
+        return None
+
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).date()
+    return dt.date()
+
+
+def check_date_recency(
+    raw_date: Optional[str],
+    *,
+    max_age_days: int = 3,
+    now: Optional[datetime] = None,
+    require_date: bool = False,
+    label: str = "incident date",
+) -> tuple[bool, str, Optional[date]]:
+    """Deterministically verify that `raw_date` is within `max_age_days` of `now` (UTC)."""
+    ref_dt = now if now is not None else datetime.now(timezone.utc)
+    if ref_dt.tzinfo is not None:
+        today = ref_dt.astimezone(timezone.utc).date()
+    else:
+        today = ref_dt.date()
+
+    parsed = parse_iso_date(raw_date)
+    if parsed is None:
+        if require_date:
+            return False, f"Missing or unparseable {label}", None
+        return True, "", None
+
+    age_days = (today - parsed).days
+    if age_days > max_age_days:
+        return (
+            False,
+            (
+                f"Outdated {label} {parsed.isoformat()} "
+                f"({age_days} days old > max {max_age_days} days)"
+            ),
+            parsed,
+        )
+
+    return True, "", parsed
 
 
 def build_first_validate_state(
@@ -228,7 +294,7 @@ def build_second_validate_questions(*, pilot_region: str) -> dict[str, Question]
             instructions=(
                 "Based on `osint_extraction` and `evidence_signals`, how complete, "
                 "specific, and corroborated is the evidence? Score higher when location "
-                "(provinsi/kecamatan/jalan), event date, factual context, responsible "
+                "(provinsi/regency/type/kecamatan/jalan), event date, factual context, responsible "
                 "authorities, and external web sources are clearly established."
             )
         ),
@@ -262,6 +328,10 @@ def extract_second_validate_priority(
 def evaluate_second_validate_gate(
     extraction: OsintExtractionResult,
     priority: SecondValidatePriorityScores,
+    *,
+    max_age_days: int = 3,
+    now: Optional[datetime] = None,
+    taken_at: Optional[str] = None,
 ) -> tuple[
     Literal["auto_publish", "human_verifier", "needs_more_evidence", "reject"],
     str,
@@ -272,6 +342,27 @@ def evaluate_second_validate_gate(
 
     if not extraction.is_recent_incident:
         return "reject", "Rejected: old repost / not a recent incident"
+
+    date_ok, date_reason, _ = check_date_recency(
+        extraction.date,
+        max_age_days=max_age_days,
+        now=now,
+        require_date=True,
+        label="incident date",
+    )
+    if not date_ok:
+        return "reject", f"Rejected: {date_reason}"
+
+    if taken_at:
+        taken_ok, taken_reason, _ = check_date_recency(
+            taken_at,
+            max_age_days=max_age_days,
+            now=now,
+            require_date=False,
+            label="post taken_at",
+        )
+        if not taken_ok:
+            return "reject", f"Rejected: {taken_reason}"
 
     if extraction.sensitivity_tier == "sensitive_legal":
         return (
@@ -301,3 +392,156 @@ def evaluate_second_validate_gate(
             f"(priority_score={priority.priority_score:.2f})"
         ),
     )
+
+
+def build_authority_audit_state(req: AuditAuthorityMessageRequest) -> dict[str, Any]:
+    """Build Jev 1.14 input state for auditing an official OPD/authority response."""
+    state: dict[str, Any] = {
+        "public_id": req.public_id,
+        "authority_name": req.authority_name,
+        "sensitivity_tier": req.sensitivity_tier,
+        "report_context": req.report_context,
+        "message": req.message,
+        "requested_resolution": req.requested_resolution,
+    }
+    if req.proof_of_action_note:
+        state["proof_of_action_note"] = req.proof_of_action_note
+    if req.proof_of_action_media_bob:
+        state["has_proof_of_action_media"] = True
+    if req.procedural_status:
+        state["procedural_status"] = req.procedural_status
+    if req.registration_number:
+        state["registration_number"] = req.registration_number
+    return state
+
+
+def build_authority_audit_questions(*, sensitivity_tier: str) -> dict[str, Question]:
+    """Build Jev 1.14 Noul questions to evaluate whether an OPD reply is substantive."""
+    questions: dict[str, Question] = {
+        "has_concrete_action_plan": Noul(
+            instructions=(
+                "Does the authority's `message` (and optional `proof_of_action_note`) specify "
+                "a concrete, verifiable action already taken or planned to address `report_context`, "
+                "rather than a vague acknowledgment?"
+            )
+        ),
+        "has_schedule_or_timeframe": Noul(
+            instructions=(
+                "Does the authority's `message` include a clear schedule, deadline, date, or "
+                "timeframe for field inspection, repair, or procedural follow-up?"
+            )
+        ),
+        "has_responsible_unit_or_pic": Noul(
+            instructions=(
+                "Does the authority's `message` identify a specific responsible unit, division, "
+                "field team, or person-in-charge (PIC) handling the follow-up?"
+            )
+        ),
+        "is_normative_template": Noul(
+            instructions=(
+                "Is the authority's `message` merely a generic, normative boilerplate template "
+                "(e.g., 'terima kasih atas laporannya, akan kami tindak lanjuti / koordinasikan') "
+                "without concrete operational details?"
+            )
+        ),
+    }
+    if sensitivity_tier == "sensitive_legal":
+        questions["has_due_process_clarity"] = Noul(
+            instructions=(
+                "Because `sensitivity_tier` is `sensitive_legal`, does the authority's `message` "
+                "(together with `procedural_status` and `registration_number` if present) clearly "
+                "communicate lawful due-process steps, case registration, or formal investigation "
+                "handling while respecting legal confidentiality?"
+            )
+        )
+    return questions
+
+
+def evaluate_authority_audit(
+    req: AuditAuthorityMessageRequest,
+    response: DecisionResponse,
+) -> tuple[bool, str, list[str], str, dict[str, Any]]:
+    """Deterministically derive Indonesian audit verdict from Jev 1.14 scores.
+
+    Returns:
+        (audit_is_substantive, audit_label, audit_missing_elements, audit_explanation, scores)
+    """
+    action_plan = response.get_noul("has_concrete_action_plan") or 0.0
+    schedule = response.get_noul("has_schedule_or_timeframe") or 0.0
+    unit_pic = response.get_noul("has_responsible_unit_or_pic") or 0.0
+    normative = response.get_noul("is_normative_template") or 0.0
+    due_process = (
+        response.get_noul("has_due_process_clarity")
+        if req.sensitivity_tier == "sensitive_legal"
+        else None
+    )
+
+    scores: dict[str, Any] = {
+        "has_concrete_action_plan": round(action_plan, 4),
+        "has_schedule_or_timeframe": round(schedule, 4),
+        "has_responsible_unit_or_pic": round(unit_pic, 4),
+        "is_normative_template": round(normative, 4),
+    }
+    if due_process is not None:
+        scores["has_due_process_clarity"] = round(due_process, 4)
+
+    missing: list[str] = []
+    if action_plan < 0.55:
+        missing.append("rencana aksi konkret")
+    if schedule < 0.50:
+        missing.append("jadwal atau tenggat waktu tindak lanjut")
+    if unit_pic < 0.50:
+        missing.append("unit pelaksana atau penanggung jawab (PIC)")
+
+    if req.sensitivity_tier == "sensitive_legal":
+        has_proc_meta = bool((req.procedural_status or "").strip() or (req.registration_number or "").strip())
+        due_ok = (due_process or 0.0) >= 0.55 or (has_proc_meta and (due_process or 0.0) >= 0.45)
+        if not due_ok:
+            missing.append("kejelasan status prosedural atau nomor registrasi penanganan")
+        is_substantive = (
+            normative < 0.65
+            and due_ok
+            and (action_plan >= 0.55 or unit_pic >= 0.50)
+        )
+    else:
+        is_substantive = (
+            normative < 0.65
+            and action_plan >= 0.55
+            and (schedule >= 0.50 or unit_pic >= 0.50)
+        )
+
+    if is_substantive:
+        if req.sensitivity_tier == "sensitive_legal":
+            label = "Respons Prosedural Substantif"
+            explanation = (
+                f"Respons dari {req.authority_name} dinilai substantif secara prosedural "
+                "karena memuat langkah penanganan sesuai koridor hukum serta kejelasan tindak lanjut."
+            )
+        elif not missing:
+            label = "Respons Substantif Lengkap"
+            explanation = (
+                f"Respons dari {req.authority_name} dinilai substantif dan lengkap karena "
+                "memuat rencana aksi konkret, jadwal tindak lanjut, serta unit/PIC yang jelas."
+            )
+        else:
+            label = "Respons Substantif"
+            explanation = (
+                f"Respons dari {req.authority_name} dinilai substantif karena memuat langkah "
+                f"tindak lanjut konkret, meski masih dapat dilengkapi dengan: {', '.join(missing)}."
+            )
+    else:
+        if normative >= 0.65:
+            label = "Respons Normatif / Template"
+            explanation = (
+                f"Respons dari {req.authority_name} terdeteksi bersifat normatif/template "
+                f"tanpa rincian operasional yang dapat diverifikasi. Elemen yang belum ada: "
+                f"{', '.join(missing) if missing else 'rincian tindak lanjut konkret'}."
+            )
+        else:
+            label = "Respons Belum Substantif"
+            explanation = (
+                f"Respons dari {req.authority_name} belum memenuhi kriteria substantif karena "
+                f"belum menyertakan: {', '.join(missing) if missing else 'rincian tindak lanjut konkret'}."
+            )
+
+    return is_substantive, label, missing, explanation, scores

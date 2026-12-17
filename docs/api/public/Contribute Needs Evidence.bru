@@ -1,0 +1,40 @@
+meta {
+  name: Contribute Needs Evidence
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/api/v1/needs-evidence/:item_id/contribute
+  body: json
+  auth: none
+}
+
+params:path {
+  item_id: {{needsEvidenceId}}
+}
+
+body:json {
+  {
+    "jalan_landmark": "Pertigaan Jl. Soekarno-Hatta dan Jl. Buah Batu",
+    "observed_date": "2026-12-16",
+    "note": "Lokasi tepat berada di sisi utara lampu merah, terjadi sejak pagi pukul 07.00 WIB.",
+    "attachment_bob": null,
+    "attachment_label": null
+  }
+}
+
+docs {
+  # Contribute to Needs-Evidence Item
+
+  Submits a citizen contribution (`type = needs_evidence_contribute`, `status = pending`) to help complete missing evidence for a `needs_more_evidence` report.
+
+  ## Content Types Supported
+  - `application/json`
+  - `multipart/form-data`: accepts `note`, optional `jalan_landmark`, `observed_date` (`YYYY-MM-DD`), and file field `attachment` (or `file`).
+
+  ## Responses
+  - `201 Created`: `{ "contribution": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `404 Not Found` (`ITEM_NOT_FOUND`)
+}

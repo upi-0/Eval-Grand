@@ -1,0 +1,55 @@
+meta {
+  name: Upsert Second Validate
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/internal/ai/validated-posts/second-validate
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-API-Key: {{internalApiKey}}
+}
+
+body:json {
+  {
+    "url": "{{postUrl}}",
+    "status": "auto_publish",
+    "scores_or_result": {
+      "priority_score": 0.86,
+      "sensitivity_tier": "public_service"
+    },
+    "payload": {},
+    "reason": "High-confidence public service incident with clear location and visual evidence.",
+    "source": "instagram",
+    "thumbnail_bob": "hf://frames/example_thumb.jpg"
+  }
+}
+
+docs {
+  # Upsert Second-Stage Validation (Internal)
+
+  Updates (or creates) a stage-2 (`second-validate` / 2B OSINT decision) record for a social media post.
+
+  ## Auth
+  - Header: `X-Internal-API-Key: {{internalApiKey}}`.
+
+  ## Request Fields (`application/json`)
+  | Field | Type | Required | Validation |
+  | --- | --- | --- | --- |
+  | `url` | string | Yes | Non-empty URL |
+  | `status` | `"auto_publish" \| "human_verifier" \| "needs_more_evidence" \| "reject"` | Yes | Publishing decision |
+  | `scores_or_result` | object | No | Defaults to `{}` |
+  | `payload` | object \| null | No | Full 2B payload |
+  | `reason` | string \| null | No | Decision reason |
+  | `source` | string \| null | No | Platform name |
+  | `thumbnail_bob` | string \| null | No | Media reference |
+
+  ## Responses
+  - `200 OK`: `{ "item": { ... } }`
+  - `400 Bad Request` (`VALIDATION_ERROR`)
+  - `401 Unauthorized` (`UNAUTHORIZED`)
+}

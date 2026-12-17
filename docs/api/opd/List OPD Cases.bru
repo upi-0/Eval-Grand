@@ -1,0 +1,29 @@
+meta {
+  name: List OPD Cases
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/opd/cases
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # List OPD Assigned Cases
+
+  Lists all published (`auto_publish`) reports assigned to the authenticated OPD responder's authority, ordered by `priority_score DESC, sla_deadline_at ASC`.
+
+  ## Auth & Role
+  - Role: `OPD_RESPONDER`.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ] }`
+    - Each item includes `id`, `public_id`, `context`, `jalan`, `regency_display`, `regency_slug`, `kecamatan`, `categories` (`string[]`), `sla_hours_limit`, `sensitivity_tier`, `priority_score`, `sla_status`, `sla_deadline_at`, `responsibility_score`, `llm_confidence`, and `created_at`.
+  - `401 Unauthorized` / `403 Forbidden`.
+}

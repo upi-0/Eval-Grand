@@ -1,0 +1,27 @@
+meta {
+  name: List Needs Evidence
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/v1/needs-evidence
+  body: none
+  auth: none
+}
+
+params:query {
+  ~regency: {{regencySlug}}
+}
+
+docs {
+  # List Needs-Evidence Reports
+
+  Lists up to 50 reports currently held in `publishing_decision = needs_more_evidence`, ordered by `created_at DESC`, so citizens can contribute missing details (e.g., exact street/date/photo).
+
+  ## Query Parameters
+  - `regency` (optional): Filter by regency slug.
+
+  ## Responses
+  - `200 OK`: `{ "items": [ ... ], "total": 4 }`
+}

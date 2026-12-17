@@ -1,0 +1,37 @@
+meta {
+  name: Health Check
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/health
+  body: none
+  auth: none
+}
+
+docs {
+  # Health Check
+
+  Checks `core-api` liveness and PostgreSQL database connectivity (`SELECT 1`).
+
+  ## Responses
+  - `200 OK`:
+    ```json
+    {
+      "status": "ok",
+      "service": "core-api",
+      "db": "connected",
+      "timestamp": "2026-12-16T11:30:00.000Z"
+    }
+    ```
+  - `503 Service Unavailable`:
+    ```json
+    {
+      "status": "degraded",
+      "service": "core-api",
+      "db": "disconnected",
+      "timestamp": "2026-12-16T11:30:00.000Z"
+    }
+    ```
+}

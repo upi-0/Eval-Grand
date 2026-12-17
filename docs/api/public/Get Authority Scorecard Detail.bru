@@ -1,0 +1,28 @@
+meta {
+  name: Get Authority Scorecard Detail
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/api/v1/scorecard/authorities/:slug
+  body: none
+  auth: none
+}
+
+params:path {
+  slug: {{authoritySlug}}
+}
+
+docs {
+  # Get Authority Scorecard Detail
+
+  Returns accountability metrics for a single authority identified by its slug.
+
+  ## Path Parameters
+  - `slug`: Authority slug (e.g. `dinas-pupr`).
+
+  ## Responses
+  - `200 OK`: `{ "authority": { ... } }`
+  - `404 Not Found` (`AUTHORITY_NOT_FOUND`).
+}

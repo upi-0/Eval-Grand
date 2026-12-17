@@ -4,6 +4,8 @@ import logging
 import os
 import re
 import sys
+import hashlib
+import threading
 
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -25,7 +27,9 @@ INSTAGRAM_COOKIE_DOMAIN = ".instagram.com"
 # Instagram's current Relay doc_id for Hashtag / Keyword Search Explore Grid
 KEYWORD_SEARCH_EXPLORE_DOC_ID = "30002314729354907"
 
-_CACHED_CLIENT: Optional[Client] = None
+_CACHED_CLIENTS: dict[str, Client] = {}
+_SESSION_LOCK = threading.Lock()
+_SESSION_INDEX = 0
 
 
 def _has_session_auth(cl: Client) -> bool:
@@ -45,17 +49,116 @@ def _configure_transport(cl: Client, proxy: Optional[str], tls_verify: bool | st
     cl.set_tls_verify(tls_verify)
 
 
+def _load_session_ids() -> list[str]:
+    """Load daftar session_id dari IG_SESSIONIDS, IG_SESSIONID, atau SESSIONID_FILE."""
+    raw_items: list[str] = []
+
+    env_multi = os.environ.get("IG_SESSIONIDS", "")
+    if env_multi:
+        raw_items.extend(part.strip() for part in env_multi.replace("\n", ",").split(","))
+
+    env_single = os.environ.get("IG_SESSIONID", "").strip()
+    if env_single:
+        raw_items.append(env_single)
+
+    if not raw_items and SESSIONID_FILE.exists():
+        for line in SESSIONID_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                raw_items.append(line)
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in raw_items:
+        if item and item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
+def _next_session_id(exclude: Optional[str] = None) -> Optional[str]:
+    """Ambil session_id berikutnya secara round-robin (thread-safe)."""
+    global _SESSION_INDEX
+    pool = _load_session_ids()
+    if not pool:
+        return None
+
+    with _SESSION_LOCK:
+        for _ in range(len(pool)):
+            sid = pool[_SESSION_INDEX % len(pool)]
+            _SESSION_INDEX = (_SESSION_INDEX + 1) % len(pool)
+            if exclude is None or sid != exclude or len(pool) == 1:
+                return sid
+        return pool[0]
+
+
+def _session_key(sessionid: str) -> str:
+    """Hash pendek untuk cache key & nama file session per akun."""
+    return hashlib.sha256(unquote(sessionid).encode("utf-8")).hexdigest()[:12]
+
+
+def _session_file_for(key: str) -> Path:
+    return SESSION_FILE.with_name(f"{SESSION_FILE.stem}_{key}{SESSION_FILE.suffix}")
+
+
 def get_client(
     force_refresh: bool = False,
     proxy: Optional[str] = None,
     tls_verify: bool | str = False,
+    sessionid: Optional[str] = None,
+    rotate: bool = False,
 ) -> Client:
-    global _CACHED_CLIENT
-
-    if not force_refresh and _CACHED_CLIENT is not None and _has_session_auth(_CACHED_CLIENT):
-        return _CACHED_CLIENT
-
     resolved_proxy = proxy if proxy is not None else os.environ.get("IG_PROXY", "http://localhost:56767")
+
+    target_sid = sessionid
+    if target_sid is None:
+        if rotate:
+            target_sid = _next_session_id()
+        else:
+            pool = _load_session_ids()
+            target_sid = pool[0] if pool else None
+
+    if target_sid:
+        key = _session_key(target_sid)
+        session_file = _session_file_for(key)
+
+        if not force_refresh and key in _CACHED_CLIENTS and _has_session_auth(_CACHED_CLIENTS[key]):
+            return _CACHED_CLIENTS[key]
+
+        cl = Client(
+            private_transport="requests" if resolved_proxy else None,
+            public_transport="requests" if resolved_proxy else None,
+        )
+        _configure_transport(cl, resolved_proxy, tls_verify)
+        cl.delay_range = [1, 3]
+
+        if not force_refresh and session_file.exists():
+            logger.info("Loading existing session [%s] from %s", key, session_file)
+            try:
+                cl.load_settings(session_file)
+                # Re-apply proxy/transport/TLS settings because load_settings() restores
+                # private_transport and tls_verify from session.json.
+                _configure_transport(cl, resolved_proxy, tls_verify)
+                if _has_session_auth(cl):
+                    _CACHED_CLIENTS[key] = cl
+                    return cl
+            except Exception as exc:
+                logger.warning("Failed to load %s: %s", session_file, exc)
+
+        logger.info("Logging in via sessionid [%s]", key)
+        cl.login_by_sessionid(unquote(target_sid))
+        cl.dump_settings(session_file)
+        _CACHED_CLIENTS[key] = cl
+        return cl
+
+    # Fallback: username + password atau session.json default
+    username = os.environ.get("IG_USERNAME")
+    password = os.environ.get("IG_PASSWORD")
+    verification_code = os.environ.get("IG_2FA_CODE", "")
+    fallback_key = f"user_{username}" if username else "default"
+
+    if not force_refresh and fallback_key in _CACHED_CLIENTS and _has_session_auth(_CACHED_CLIENTS[fallback_key]):
+        return _CACHED_CLIENTS[fallback_key]
 
     cl = Client(
         private_transport="requests" if resolved_proxy else None,
@@ -65,42 +168,27 @@ def get_client(
     cl.delay_range = [1, 3]
 
     if not force_refresh and SESSION_FILE.exists():
-        logger.info("[instagram] Loading existing session from %s", SESSION_FILE)
+        logger.info("Loading existing session from %s", SESSION_FILE)
         try:
             cl.load_settings(SESSION_FILE)
             # Re-apply proxy/transport/TLS settings because load_settings() restores
             # private_transport and tls_verify from session.json.
             _configure_transport(cl, resolved_proxy, tls_verify)
             if _has_session_auth(cl):
-                _CACHED_CLIENT = cl
+                _CACHED_CLIENTS[fallback_key] = cl
                 return cl
         except Exception as exc:
-            logger.warning("[instagram] Failed to load %s: %s", SESSION_FILE, exc)
-
-    sessionid = os.environ.get("IG_SESSIONID")
-    if not sessionid and SESSIONID_FILE.exists():
-        sessionid = SESSIONID_FILE.read_text(encoding="utf-8").strip()
-
-    username = os.environ.get("IG_USERNAME")
-    password = os.environ.get("IG_PASSWORD")
-    verification_code = os.environ.get("IG_2FA_CODE", "")
-
-    if sessionid:
-        logger.info("[instagram] Logging in via sessionid")
-        cl.login_by_sessionid(unquote(sessionid))
-        cl.dump_settings(SESSION_FILE)
-        _CACHED_CLIENT = cl
-        return cl
+            logger.warning("Failed to load %s: %s", SESSION_FILE, exc)
 
     if username and password:
-        logger.info("[instagram] Logging in as %s", username)
+        logger.info("Logging in as %s", username)
         cl.login(username, password, verification_code=verification_code)
         cl.dump_settings(SESSION_FILE)
-        _CACHED_CLIENT = cl
+        _CACHED_CLIENTS[fallback_key] = cl
         return cl
 
     raise RuntimeError(
-        "Missing credentials. Set IG_SESSIONID, put sessionid in .sessionid, "
+        "Missing credentials. Set IG_SESSIONIDS / IG_SESSIONID, put sessionids in .sessionid, "
         "or set IG_USERNAME and IG_PASSWORD."
     )
 
@@ -131,7 +219,7 @@ def fetch_hashtag_medias(cl: Client, tag: str, amount: int = 5) -> list[Media]:
         try:
             extracted.append(extract_media_v1(item))
         except Exception as exc:
-            logger.warning("[instagram] Skipping malformed media node: %s", exc)
+            logger.warning("Skipping malformed media node: %s", exc)
 
     # Sort descending by taken_at so the most recent posts appear first
     extracted.sort(key=lambda m: m.taken_at or 0, reverse=True)
@@ -416,15 +504,64 @@ class _InstagramPageParser(HTMLParser):
 
 class InstagramScraper(Scraper):
     client: Client
+    _current_sessionid: Optional[str]
 
     def __init__(self):
         super().__init__()
-        self.client = get_client()
+        self._current_sessionid = None
         self.host = "instagram.com"
+        self.switch()  # Otomatis rotate session setiap kali __init__() dipanggil
+
+    def switch(
+        self,
+        force_refresh: bool = False,
+        proxy: Optional[str] = None,
+        tls_verify: bool | str = False,
+    ) -> Client:
+        """Pindah ke session_id berikutnya secara round-robin (dengan failover jika ada session mati)."""
+        pool = _load_session_ids()
+        if not pool:
+            # Fallback ke username/password jika pool kosong
+            self.client = get_client(
+                force_refresh=force_refresh,
+                proxy=proxy,
+                tls_verify=tls_verify,
+            )
+            return self.client
+
+        last_error: Optional[Exception] = None
+        for _ in range(len(pool)):
+            next_sid = _next_session_id(exclude=self._current_sessionid)
+            if not next_sid:
+                break
+            try:
+                self.client = get_client(
+                    force_refresh=force_refresh,
+                    proxy=proxy,
+                    tls_verify=tls_verify,
+                    sessionid=next_sid,
+                )
+                self._current_sessionid = next_sid
+                logger.info(
+                    "Switched active session to [%s] (user_id=%s)",
+                    _session_key(next_sid),
+                    getattr(self.client, "user_id", None),
+                )
+                return self.client
+            except Exception as exc:
+                logger.warning(
+                    "Session [%s] failed, trying next session: %s",
+                    _session_key(next_sid),
+                    exc,
+                )
+                self._current_sessionid = next_sid
+                last_error = exc
+
+        raise RuntimeError(f"All {len(pool)} Instagram sessions failed") from last_error
 
     def _login_cookie(self) -> list[dict[str, Any]]:
         if getattr(self, "client", None) is None or not _has_session_auth(self.client):
-            self.client = get_client()
+            self.switch()
 
         cookies_by_name: dict[str, dict[str, Any]] = {}
         for session_attr in ("public", "graphql", "private"):
@@ -493,7 +630,7 @@ class InstagramScraper(Scraper):
             try:
                 extracted.append(extract_media_v1(item))
             except Exception as exc:
-                logger.warning("[instagram] Skipping malformed media node: %s", exc)
+                logger.warning("Skipping malformed media node: %s", exc)
 
         extracted.sort(key=lambda m: m.taken_at or 0, reverse=True)
         return extracted[:amount]        

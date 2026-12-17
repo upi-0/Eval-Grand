@@ -5,10 +5,12 @@ import json
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from pydantic import ValidationError
 from PIL import Image
 
 from services.ai.config import (
@@ -54,7 +56,7 @@ from services.ai.scripts.second_validate import (
     callback as second_validate_callback,
     process_second_validate,
 )
-from services.ai.storage import ValidationRepository
+from services.ai.storage import InMemoryValidationRepository
 
 
 def _make_jpeg_bytes(size: tuple[int, int] = (320, 240)) -> bytes:
@@ -79,7 +81,7 @@ def _make_config(cache_dir: str = "services/ai/data/cache") -> AIConfig:
             retry_backoff=0.0,
         ),
         first_validate=FirstValidateCriteriaConfig(pilot_region="Aceh"),
-        storage=StorageConfig(db_path=":memory:"),
+        storage=StorageConfig(),
         agy=AgyConfig(
             binary="agy",
             agent="osint-extractor",
@@ -93,12 +95,22 @@ def _make_config(cache_dir: str = "services/ai/data/cache") -> AIConfig:
     )
 
 
+def _recent_date_str(days_ago: int = 1) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).date().isoformat()
+
+
+def _recent_ts_str(days_ago: int = 1) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).replace(microsecond=0).isoformat()
+
+
 def _sample_extraction(**overrides) -> OsintExtractionResult:
     base = {
-        "date": "2026-02-14",
+        "date": _recent_date_str(1),
         "location": LocationInfo(
-            kecamatan="Ketol",
             provinsi="Aceh",
+            regency="Aceh Tengah",
+            type="KABUPATEN",
+            kecamatan="Ketol",
             jalan="Jalan Buter - Pondok Balik",
         ),
         "authorities": [
@@ -136,7 +148,7 @@ def _sample_post_dict(with_first_validation: bool = True) -> dict:
     payload = {
         "source": "instagram:tags",
         "url": "https://instagram.com/reel/aceh-longsor-1/",
-        "taken_at": "2026-02-14T10:37:05+00:00",
+        "taken_at": _recent_ts_str(1),
         "caption": "Ngeri banget longsor di #aceh #longsor",
         "thumbnail_bob": "thumb-001.jpg",
         "followed_tags": ["#aceh", "#longsor"],
@@ -282,6 +294,8 @@ class TestOsintHarnessAndMedia(unittest.TestCase):
         )
         res = harness.run("Extract incident", response_model=OsintExtractionResult)
         self.assertIsNotNone(res.parsed)
+        self.assertEqual(res.parsed.location.regency, "Aceh Tengah")
+        self.assertEqual(res.parsed.location.type, "KABUPATEN")
         self.assertEqual(res.parsed.location.kecamatan, "Ketol")
         self.assertEqual(len(res.parsed.authorities), 2)
         self.assertIsNotNone(res.parsed.authorities[0].response)
@@ -314,6 +328,8 @@ class TestOsintHarnessAndMedia(unittest.TestCase):
 
             out = harness.extract(post)
             self.assertEqual(out.extraction.location.provinsi, "Aceh")
+            self.assertEqual(out.extraction.location.regency, "Aceh Tengah")
+            self.assertEqual(out.extraction.location.type, "KABUPATEN")
             self.assertEqual(out.metadata.model, "gemini-4-hydrogen-medium")
             self.assertEqual(out.metadata.agent, "osint-extractor")
             self.assertEqual(out.metadata.images_inspected, 2)
@@ -330,6 +346,8 @@ class TestSecondValidateCriteriaAndGate(unittest.TestCase):
         serialized = json.dumps(state)
         self.assertNotIn("like_count", serialized)
         self.assertNotIn("99999", serialized)
+        self.assertEqual(state["osint_extraction"]["location"]["regency"], "Aceh Tengah")
+        self.assertEqual(state["osint_extraction"]["location"]["type"], "KABUPATEN")
         self.assertEqual(state["osint_extraction"]["location"]["kecamatan"], "Ketol")
         self.assertEqual(state["evidence_signals"]["ocr_text_count"], 1)
         self.assertTrue(state["evidence_signals"]["has_authority_response"])
@@ -391,11 +409,74 @@ class TestSecondValidateCriteriaAndGate(unittest.TestCase):
         )
         self.assertEqual(dec, "reject")
 
+        # Strict 3-day date cutoff: 4-day-old incident date rejected even if LLM sets is_recent_incident=True
+        ref_now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+        dec, reason = evaluate_second_validate_gate(
+            _sample_extraction(date="2026-12-13", is_recent_incident=True),
+            priority,
+            max_age_days=3,
+            now=ref_now,
+        )
+        self.assertEqual(dec, "reject")
+        self.assertIn("Outdated", reason)
+
+        # Missing/unparseable incident date rejected strictly
+        dec, reason = evaluate_second_validate_gate(
+            _sample_extraction(date="", is_recent_incident=True),
+            priority,
+            max_age_days=3,
+            now=ref_now,
+        )
+        self.assertEqual(dec, "reject")
+        self.assertIn("Missing or unparseable", reason)
+
+        # Exactly 3 days old passes
+        dec, _ = evaluate_second_validate_gate(
+            _sample_extraction(date="2026-12-14", is_recent_incident=True),
+            priority,
+            max_age_days=3,
+            now=ref_now,
+        )
+        self.assertEqual(dec, "auto_publish")
+
+
+class TestLocationInfoSchema(unittest.TestCase):
+    def test_valid_kota_and_kabupaten(self) -> None:
+        kota = LocationInfo(provinsi="Jawa Barat", regency="Bandung", type="KOTA", kecamatan="Cinambo")
+        self.assertEqual(kota.regency, "Bandung")
+        self.assertEqual(kota.type, "KOTA")
+
+        kab = LocationInfo(provinsi="Jawa Barat", regency="Bandung", type="KABUPATEN", kecamatan="Cileunyi")
+        self.assertEqual(kab.regency, "Bandung")
+        self.assertEqual(kab.type, "KABUPATEN")
+
+    def test_strips_prefixes_and_normalizes_case(self) -> None:
+        loc1 = LocationInfo.model_validate(
+            {"provinsi": "DKI Jakarta", "regency": "Kota Administrasi Jakarta Timur", "type": "kota"}
+        )
+        self.assertEqual(loc1.regency, "Jakarta Timur")
+        self.assertEqual(loc1.type, "KOTA")
+
+        loc2 = LocationInfo.model_validate(
+            {"provinsi": "Jawa Barat", "regency": "Kab. Garut", "type": None}
+        )
+        self.assertEqual(loc2.regency, "Garut")
+        self.assertEqual(loc2.type, "KABUPATEN")
+
+    def test_unconfirmed_regency_coerces_type_to_none(self) -> None:
+        empty = LocationInfo.model_validate({"provinsi": "", "regency": "", "type": "KOTA"})
+        self.assertEqual(empty.regency, "")
+        self.assertIsNone(empty.type)
+
+    def test_invalid_regency_type_rejected(self) -> None:
+        with self.assertRaises(ValidationError):
+            LocationInfo.model_validate({"provinsi": "Jawa Barat", "regency": "Bandung", "type": "PROVINSI"})
+
 
 class TestSecondValidateWorker(unittest.TestCase):
     def setUp(self) -> None:
         self.cfg = _make_config()
-        self.repo = ValidationRepository(db_path=":memory:")
+        self.repo = InMemoryValidationRepository()
         self.ch = MagicMock()
         self.method = SimpleNamespace(delivery_tag=77)
         self.props = MagicMock()
@@ -580,6 +661,64 @@ class TestSecondValidateWorker(unittest.TestCase):
         self.assertTrue(out_no_url.ack)
         self.assertEqual(out_no_url.skipped_reason, "missing_url")
         harness.extract.assert_not_called()
+
+    def test_outdated_taken_at_rejected_before_osint_harness(self) -> None:
+        ref_now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+        raw_post = _sample_post_dict()
+        raw_post["url"] = "https://instagram.com/p/old-2021-flood/"
+        raw_post["taken_at"] = "2021-11-04T13:23:21+00:00"
+
+        harness = self._mock_harness()
+        decision = self._mock_decision()
+
+        out = process_second_validate(
+            json.dumps(raw_post).encode("utf-8"),
+            config=self.cfg,
+            repo=self.repo,
+            osint_harness=harness,
+            decision_client=decision,
+            now=ref_now,
+        )
+        self.assertTrue(out.ack)
+        self.assertEqual(out.skipped_reason, "outdated")
+        self.assertIsNone(out.forwarded_payload)
+        harness.extract.assert_not_called()
+        decision.evaluate.assert_not_called()
+
+        saved = self.repo.get_by_url("https://instagram.com/p/old-2021-flood/")
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved.stage, "second_validate")
+        self.assertEqual(saved.status, "reject")
+        self.assertIn("Outdated", saved.reason)
+
+    def test_outdated_osint_date_rejected_even_when_llm_marks_recent_and_taken_at_empty(self) -> None:
+        ref_now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+        raw_post = _sample_post_dict()
+        raw_post["url"] = "https://instagram.com/p/empty-taken-at-old-event/"
+        raw_post["taken_at"] = None
+
+        # Simulate LLM returning an old verified date while mistakenly setting is_recent_incident=True
+        old_extraction = _sample_extraction(date="2026-11-26", is_recent_incident=True)
+        harness = self._mock_harness(extraction=old_extraction)
+        decision = self._mock_decision()
+
+        out = process_second_validate(
+            json.dumps(raw_post).encode("utf-8"),
+            config=self.cfg,
+            repo=self.repo,
+            osint_harness=harness,
+            decision_client=decision,
+            now=ref_now,
+        )
+        self.assertTrue(out.ack)
+        self.assertIsNotNone(out.result)
+        self.assertEqual(out.result.publishing_decision, "reject")
+        self.assertFalse(out.result.is_recent_incident)
+        self.assertIn("Outdated", out.result.decision_reason)
+
+        saved = self.repo.get_by_url("https://instagram.com/p/empty-taken-at-old-event/")
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved.status, "reject")
 
 
 if __name__ == "__main__":

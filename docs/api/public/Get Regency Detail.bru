@@ -1,0 +1,28 @@
+meta {
+  name: Get Regency Detail
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/regencies/:regency
+  body: none
+  auth: none
+}
+
+params:path {
+  regency: {{regencySlug}}
+}
+
+docs {
+  # Get Regency Detail
+
+  Returns regency metadata and its list of kecamatans.
+
+  ## Path Parameters
+  - `regency`: Regency slug (e.g. `kota-bandung`).
+
+  ## Responses
+  - `200 OK`: `{ "regency": { ... }, "kecamatans": [ { "id": "uuid", "slug": "...", "name": "..." } ] }`
+  - `404 Not Found` (`REGENCY_NOT_FOUND`): Regency slug not found.
+}

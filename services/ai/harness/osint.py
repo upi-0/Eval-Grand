@@ -219,6 +219,8 @@ def preprocess_post(
     media_timeout: float = 20.0,
     no_cache: bool = False,
     download_fn: Callable[..., Optional[Path]] = download_image,
+    max_incident_age_days: int = 3,
+    now: Optional[datetime] = None,
 ) -> PreprocessedPost:
     """Download valid post images and write a pruned clean JSON file for the OSINT agent."""
     media_dir = cache_dir / "media"
@@ -260,7 +262,16 @@ def preprocess_post(
             if ocr_text:
                 frame_ocr.append(ocr_text)
 
+    ref_dt = now if now is not None else datetime.now(timezone.utc)
+    current_date_utc = (
+        ref_dt.astimezone(timezone.utc).date().isoformat()
+        if ref_dt.tzinfo is not None
+        else ref_dt.date().isoformat()
+    )
+
     cleaned: dict[str, Any] = {
+        "current_date_utc": current_date_utc,
+        "max_incident_age_days": max_incident_age_days,
         "source": source,
         "taken_at": post.taken_at or "",
         "caption": post.caption or "",
@@ -306,18 +317,24 @@ class OsintHarness:
         agy_harness: Optional[AgyHarness] = None,
         download_fn: Callable[..., Optional[Path]] = download_image,
         repo_root: Optional[Path] = None,
+        max_incident_age_days: int = 3,
     ) -> None:
         self.config = config or AgyConfig.from_env()
         self.agy = agy_harness or AgyHarness(config=self.config)
         self._download_fn = download_fn
         self._repo_root = (repo_root or _REPO_ROOT).resolve()
+        self.max_incident_age_days = max(0, int(max_incident_age_days))
 
-    def _build_prompt(self, clean_json_path: Path) -> str:
+    def _build_prompt(self, clean_json_path: Path, *, current_date_utc: str) -> str:
         return (
             f"Follow your SOP to extract and verify the structured incident report from "
             f"{clean_json_path}. Inspect all local_images listed inside that file, review "
             f"caption/comments/frame_ocr, verify location/authorities/authority responses/context "
-            f"with search_web, redact PII in context, and output only the JSON object."
+            f"with search_web, redact PII in context, and output only the JSON object. "
+            f"Strict recency rule: today's UTC date is {current_date_utc}; set "
+            f"is_recent_incident=false if the actual incident date is older than "
+            f"{self.max_incident_age_days} days before {current_date_utc}, is an old repost, "
+            f"or has no verifiable recent date."
         )
 
     def extract(
@@ -340,9 +357,13 @@ class OsintHarness:
             media_timeout=self.config.media_timeout,
             no_cache=no_cache,
             download_fn=self._download_fn,
+            max_incident_age_days=self.max_incident_age_days,
         )
 
-        prompt = self._build_prompt(preprocessed.clean_json_path)
+        prompt = self._build_prompt(
+            preprocessed.clean_json_path,
+            current_date_utc=preprocessed.cleaned_data["current_date_utc"],
+        )
         run_res = self.agy.run(
             prompt,
             response_model=OsintExtractionResult,

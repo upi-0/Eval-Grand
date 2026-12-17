@@ -1,0 +1,28 @@
+meta {
+  name: List Regency Kecamatans
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v1/regencies/:regency/kecamatan
+  body: none
+  auth: none
+}
+
+params:path {
+  regency: {{regencySlug}}
+}
+
+docs {
+  # List Regency Kecamatans
+
+  Lists all kecamatans within a regency along with each kecamatan's published report count.
+
+  ## Path Parameters
+  - `regency`: Regency slug (e.g. `kota-bandung`).
+
+  ## Responses
+  - `200 OK`: `{ "items": [ { "id": "uuid", "slug": "...", "name": "...", "publishedCount": 3 } ] }`
+  - `404 Not Found` (`REGENCY_NOT_FOUND`): Regency slug not found.
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@eval-grand/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "react-router dev",
+    "build": "react-router build",
+    "start": "node server.mjs",
+    "typecheck": "react-router typegen && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "latest",
+    "@astryxdesign/theme-neutral": "latest",
+    "@hono/node-server": "^1.14.1",
+    "@react-router/node": "^7.5.0",
+    "@stylexjs/stylex": "^0.19.0",
+    "hono": "^4.7.7",
+    "isbot": "^5.1.25",
+    "lucide-react": "^0.511.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router": "^7.5.0"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "latest",
+    "@react-router/dev": "^7.5.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.3.2",
+    "vitest": "^3.1.2"
+  }
+}
