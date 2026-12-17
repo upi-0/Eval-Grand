@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  AdminCrawlerTriggerSchema,
   AuditAuthorityMessageRequestSchema,
   AuditAuthorityMessageResultSchema,
   CoreReportPayloadSchema,
@@ -88,5 +89,83 @@ describe('Contract A & B schemas', () => {
       reason: 'Auto-published',
     });
     expect(patchBody.status).toBe('auto_publish');
+  });
+});
+
+describe('AdminCrawlerTriggerSchema', () => {
+  it('strips leading #, trims, drops empties, deduplicates case-insensitively preserving order, and defaults target & note', () => {
+    const parsed = AdminCrawlerTriggerSchema.parse({
+      tags: ['  #bandung ', '##Bandung', 'jalanrusak', '', '   ', '###', '#BanjirBandung', 'JALANRUSAK'],
+    });
+
+    expect(parsed.target).toBe('instagram.com');
+    expect(parsed.tags).toEqual(['bandung', 'jalanrusak', 'BanjirBandung']);
+    expect(parsed.note).toBe('Pemicuan crawler manual melalui Konsol Admin');
+  });
+
+  it('accepts explicit target and trimmed note', () => {
+    const parsed = AdminCrawlerTriggerSchema.parse({
+      target: 'instagram.com',
+      tags: ['#infobandung'],
+      note: '  Monitoring banjir pagi  ',
+    });
+
+    expect(parsed.target).toBe('instagram.com');
+    expect(parsed.tags).toEqual(['infobandung']);
+    expect(parsed.note).toBe('Monitoring banjir pagi');
+  });
+
+  it('falls back to default note when note is empty or whitespace-only', () => {
+    const parsed = AdminCrawlerTriggerSchema.parse({
+      tags: ['bandung'],
+      note: '   ',
+    });
+    expect(parsed.note).toBe('Pemicuan crawler manual melalui Konsol Admin');
+  });
+
+  it('rejects tags containing whitespace or control characters', () => {
+    const withSpace = AdminCrawlerTriggerSchema.safeParse({
+      tags: ['#bandung barat'],
+    });
+    expect(withSpace.success).toBe(false);
+
+    const withTab = AdminCrawlerTriggerSchema.safeParse({
+      tags: ['jalan\trusak'],
+    });
+    expect(withTab.success).toBe(false);
+
+    const withControl = AdminCrawlerTriggerSchema.safeParse({
+      tags: ['bandung\u0000x'],
+    });
+    expect(withControl.success).toBe(false);
+  });
+
+  it('rejects empty tag arrays or arrays with only empty/# entries', () => {
+    expect(AdminCrawlerTriggerSchema.safeParse({ tags: [] }).success).toBe(false);
+    expect(AdminCrawlerTriggerSchema.safeParse({ tags: ['', '  ', '#', '###'] }).success).toBe(false);
+  });
+
+  it('rejects more than 30 unique tags', () => {
+    const tags = Array.from({ length: 31 }, (_, i) => `tag_${i + 1}`);
+    expect(AdminCrawlerTriggerSchema.safeParse({ tags }).success).toBe(false);
+
+    const exactly30 = Array.from({ length: 30 }, (_, i) => `tag_${i + 1}`);
+    expect(AdminCrawlerTriggerSchema.safeParse({ tags: exactly30 }).success).toBe(true);
+  });
+
+  it('rejects unsupported target platforms and overly long notes', () => {
+    expect(
+      AdminCrawlerTriggerSchema.safeParse({
+        target: 'tiktok.com',
+        tags: ['bandung'],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      AdminCrawlerTriggerSchema.safeParse({
+        tags: ['bandung'],
+        note: 'a'.repeat(201),
+      }).success,
+    ).toBe(false);
   });
 });

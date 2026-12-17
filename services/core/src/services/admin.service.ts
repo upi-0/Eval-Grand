@@ -1,4 +1,5 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { env } from '../config/env.js';
 import type { Database } from '../db/client.js';
 import {
   auditLogs,
@@ -8,12 +9,31 @@ import {
 } from '../db/schema/index.js';
 import { hashPassword } from '../lib/auth.js';
 import { newUuidV7 } from '../lib/ids.js';
+import { publishJson } from '../lib/rmq.js';
+import type { AdminCrawlerTriggerInput } from '../lib/schemas.js';
 import { ServiceError } from './responseAudit.service.js';
 
 export interface AdminActor {
   id: string;
   displayLabel: string;
 }
+
+export interface AdminCrawlerTriggerItem {
+  id: string;
+  target: string;
+  tags: string[];
+  exchange: string;
+  routing_key: string;
+  note: string;
+  triggered_by: string;
+  triggered_at: string;
+}
+
+export type PublishJsonFn = (
+  exchange: string,
+  routingKey: string,
+  payload: unknown,
+) => Promise<void>;
 
 export async function listAuthoritiesWithUsers(db: Database) {
   const rows = await db
@@ -152,6 +172,145 @@ export async function resetUserPasswordAsAdmin(
       user_id: target.id,
       email: target.email,
       revoked_sessions: revoked.length,
+    };
+  });
+}
+
+function toIsoTimestamp(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function parseCrawlerMetadata(raw: unknown): {
+  target: string;
+  tags: string[];
+  exchange: string;
+  routing_key: string;
+} {
+  const meta =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const target =
+    typeof meta.target === 'string' && meta.target.length > 0
+      ? meta.target
+      : 'instagram.com';
+  const tags = Array.isArray(meta.tags)
+    ? meta.tags.filter((tag): tag is string => typeof tag === 'string')
+    : [];
+  const exchange =
+    typeof meta.exchange === 'string' && meta.exchange.length > 0
+      ? meta.exchange
+      : env.CRAWLER_RMQ_EXCHANGE;
+  const routingKey =
+    typeof meta.routing_key === 'string' && meta.routing_key.length > 0
+      ? meta.routing_key
+      : env.CRAWLER_RMQ_GATHER_ROUTING_KEY;
+
+  return {
+    target,
+    tags,
+    exchange,
+    routing_key: routingKey,
+  };
+}
+
+export async function triggerCrawlerGather(
+  db: Database,
+  input: AdminCrawlerTriggerInput,
+  admin: AdminActor,
+  publishFn: PublishJsonFn = publishJson,
+): Promise<AdminCrawlerTriggerItem> {
+  const exchange = env.CRAWLER_RMQ_EXCHANGE;
+  const routingKey = env.CRAWLER_RMQ_GATHER_ROUTING_KEY;
+  const payload = {
+    tags: input.tags,
+    target: input.target,
+  };
+
+  try {
+    await publishFn(exchange, routingKey, payload);
+  } catch (err) {
+    throw new ServiceError(
+      503,
+      'CRAWLER_QUEUE_UNAVAILABLE',
+      'Antrean RabbitMQ crawler tidak tersedia saat ini. Pastikan layanan broker aktif.',
+      {
+        exchange,
+        routing_key: routingKey,
+        cause: err instanceof Error ? err.message : String(err),
+      },
+    );
+  }
+
+  const auditId = newUuidV7();
+  const [inserted] = await db
+    .insert(auditLogs)
+    .values({
+      id: auditId,
+      actorRole: 'ADMIN',
+      actorUserId: admin.id,
+      actorLabel: admin.displayLabel,
+      action: 'CRAWLER_TRIGGERED',
+      reportId: null,
+      regencyId: null,
+      reason: input.note,
+      metadataJsonb: {
+        target: input.target,
+        tags: input.tags,
+        exchange,
+        routing_key: routingKey,
+      },
+      internalOnly: true,
+    })
+    .returning({
+      id: auditLogs.id,
+      occurredAt: auditLogs.occurredAt,
+    });
+
+  return {
+    id: inserted?.id ?? auditId,
+    target: input.target,
+    tags: input.tags,
+    exchange,
+    routing_key: routingKey,
+    note: input.note,
+    triggered_by: admin.displayLabel,
+    triggered_at: inserted?.occurredAt
+      ? toIsoTimestamp(inserted.occurredAt)
+      : new Date().toISOString(),
+  };
+}
+
+export async function listCrawlerTriggers(
+  db: Database,
+  limit = 25,
+): Promise<AdminCrawlerTriggerItem[]> {
+  const safeLimit = Number.isFinite(limit)
+    ? Math.min(Math.max(Math.trunc(limit), 1), 100)
+    : 25;
+
+  const rows = await db
+    .select({
+      id: auditLogs.id,
+      occurredAt: auditLogs.occurredAt,
+      actorLabel: auditLogs.actorLabel,
+      reason: auditLogs.reason,
+      metadataJsonb: auditLogs.metadataJsonb,
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.action, 'CRAWLER_TRIGGERED'))
+    .orderBy(desc(auditLogs.occurredAt))
+    .limit(safeLimit);
+
+  return rows.map((row) => {
+    const meta = parseCrawlerMetadata(row.metadataJsonb);
+    return {
+      id: row.id,
+      target: meta.target,
+      tags: meta.tags,
+      exchange: meta.exchange,
+      routing_key: meta.routing_key,
+      note: row.reason,
+      triggered_by: row.actorLabel,
+      triggered_at: toIsoTimestamp(row.occurredAt),
     };
   });
 }

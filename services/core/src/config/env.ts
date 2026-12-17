@@ -63,6 +63,9 @@ const envSchema = z.object({
   AI_EXCHANGE: z.string().default('ai'),
   AI_AUDIT_AUTHORITY_ROUTING_KEY: z.string().default('audit_authority_message'),
 
+  CRAWLER_RMQ_EXCHANGE: z.string().default('crawler'),
+  CRAWLER_RMQ_GATHER_ROUTING_KEY: z.string().default('gather'),
+
   // Seed / Bootstrap Accounts
   CORE_ADMIN_EMAIL: z.string().email().default('admin@eval-grand.lowres.my.id'),
   CORE_ADMIN_PASSWORD: z.string().min(8).default('change-me-admin'),

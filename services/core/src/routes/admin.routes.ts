@@ -1,10 +1,15 @@
 import { Hono } from 'hono';
 import { db } from '../db/client.js';
-import { AdminPasswordResetSchema } from '../lib/schemas.js';
+import {
+  AdminCrawlerTriggerSchema,
+  AdminPasswordResetSchema,
+} from '../lib/schemas.js';
 import { authMiddleware, requireRole, type AppEnv } from '../middleware/auth.js';
 import {
   listAuthoritiesWithUsers,
+  listCrawlerTriggers,
   resetUserPasswordAsAdmin,
+  triggerCrawlerGather,
 } from '../services/admin.service.js';
 
 export const adminRoutes = new Hono<AppEnv>()
@@ -28,4 +33,25 @@ export const adminRoutes = new Hono<AppEnv>()
     );
 
     return c.json({ status: 'password_reset', ...result });
+  })
+  .post('/crawler/trigger', async (c) => {
+    const user = c.get('user')!;
+    const body = await c.req.json();
+    const parsed = AdminCrawlerTriggerSchema.parse(body);
+
+    const trigger = await triggerCrawlerGather(db, parsed, {
+      id: user.id,
+      displayLabel: user.displayLabel,
+    });
+
+    return c.json({ status: 'queued', trigger }, 202);
+  })
+  .get('/crawler/history', async (c) => {
+    const rawLimit = Number(c.req.query('limit') ?? 25);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100)
+      : 25;
+
+    const items = await listCrawlerTriggers(db, limit);
+    return c.json({ items });
   });
