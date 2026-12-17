@@ -47,6 +47,7 @@ export default [
   // Zone 4: System Admin Console
   route('admin', 'routes/admin.layout.tsx', [
     index('routes/admin.authorities.tsx'),
+    route('crawler', 'routes/admin.crawler.tsx'),
   ]),
 
   // Zone 5: Auth & Catch-all Utility

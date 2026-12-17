@@ -91,6 +91,7 @@ export const auditActionEnum = coreSchema.enum('audit_action', [
   'CONTRIBUTION_REJECTED',
   'SLA_REOPENED_DISPUTE',
   'USER_PASSWORD_RESET',
+  'CRAWLER_TRIGGERED',
 ]);
 
 export const escalationReasonEnum = coreSchema.enum('escalation_reason', [

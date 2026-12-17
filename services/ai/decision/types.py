@@ -14,6 +14,13 @@ class Noul:
             "instructions": self.instructions,
         }
 
+    def to_openai_dict(self, name: str) -> dict[str, Any]:
+        return {
+            "name": name,
+            "type": "predicate",
+            "instructions": self.instructions,
+        }
+
 
 @dataclass(frozen=True)
 class Choice:
@@ -25,6 +32,17 @@ class Choice:
             "type": "choice",
             "instructions": self.instructions,
             "criteria": dict(self.criteria),
+        }
+
+    def to_openai_dict(self, name: str) -> dict[str, Any]:
+        return {
+            "name": name,
+            "type": "choice",
+            "instructions": self.instructions,
+            "choices": [
+                {"value": str(k), "description": str(v)}
+                for k, v in self.criteria.items()
+            ],
         }
 
 
@@ -48,6 +66,19 @@ class Score:
             payload["max_value"] = self.max_value
         return payload
 
+    def to_openai_dict(self, name: str) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "name": name,
+            "type": "score",
+            "instructions": self.instructions,
+        }
+        if self.criteria is not None:
+            payload["levels"] = [
+                {"label": str(item), "description": str(item)}
+                for item in self.criteria
+            ]
+        return payload
+
 
 @dataclass(frozen=True)
 class Box:
@@ -67,6 +98,21 @@ Question = Union[Noul, Choice, Score, Box]
 class ImageAsset:
     format: Literal["png", "jpg", "jpeg"]
     data_base64: str
+
+    @property
+    def mime_type(self) -> str:
+        return "image/png" if self.format == "png" else "image/jpeg"
+
+    def to_data_uri(self) -> str:
+        if self.data_base64.startswith("data:"):
+            return self.data_base64
+        return f"data:{self.mime_type};base64,{self.data_base64}"
+
+    def to_input_image_dict(self) -> dict[str, Any]:
+        return {
+            "type": "input_image",
+            "image_url": self.to_data_uri(),
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -126,11 +172,24 @@ def _parse_answer(raw_answer: Any) -> Answer:
             raw=raw_answer,
         )
 
+    if ans_type == "predicate" or (not ans_type and "probability" in raw_answer):
+        return NoulAnswer(
+            noul=float(raw_answer["probability"]),
+            raw=raw_answer,
+        )
+
     if ans_type == "choice" or (not ans_type and "choice" in raw_answer):
-        probs = {
-            str(k): float(v)
-            for k, v in (raw_answer.get("probabilities") or {}).items()
-        }
+        raw_probs = raw_answer.get("probabilities") or {}
+        if isinstance(raw_probs, list):
+            probs = {
+                str(item["value"]): float(item["probability"])
+                for item in raw_probs
+                if isinstance(item, dict) and "value" in item and "probability" in item
+            }
+        elif isinstance(raw_probs, dict):
+            probs = {str(k): float(v) for k, v in raw_probs.items()}
+        else:
+            probs = {}
         conf = raw_answer.get("confidence")
         return ChoiceAnswer(
             choice=str(raw_answer["choice"]),
@@ -195,12 +254,44 @@ class DecisionResponse:
             return ans
         return None
 
+    def raw_answers_dict(self) -> dict[str, Any]:
+        raw_answers = self.raw.get("answers")
+        if isinstance(raw_answers, dict):
+            return dict(raw_answers)
+        if isinstance(raw_answers, list):
+            result: dict[str, Any] = {}
+            for idx, item in enumerate(raw_answers):
+                if isinstance(item, dict):
+                    key = str(item.get("name") or idx)
+                    result[key] = item
+                else:
+                    result[str(idx)] = item
+            return result
+        return {}
+
     @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "DecisionResponse":
-        raw_answers = payload.get("answers") or {}
-        parsed_answers: dict[str, Answer] = {
-            key: _parse_answer(val) for key, val in raw_answers.items()
-        }
+    def from_dict(
+        cls,
+        payload: dict[str, Any],
+        *,
+        question_keys: Optional[list[str]] = None,
+    ) -> "DecisionResponse":
+        raw_answers = payload.get("answers")
+        parsed_answers: dict[str, Answer] = {}
+        if isinstance(raw_answers, dict):
+            parsed_answers = {
+                key: _parse_answer(val) for key, val in raw_answers.items()
+            }
+        elif isinstance(raw_answers, list):
+            for idx, item in enumerate(raw_answers):
+                key: Optional[str] = None
+                if isinstance(item, dict) and item.get("name"):
+                    key = str(item["name"])
+                elif question_keys and idx < len(question_keys):
+                    key = question_keys[idx]
+                else:
+                    key = str(idx)
+                parsed_answers[key] = _parse_answer(item)
         raw_usage = payload.get("usage") or {}
         usage = DecisionUsage(
             input_tokens=int(raw_usage.get("input_tokens") or 0),

@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, ne, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../config/env.js';
 import { db } from '../db/client.js';
@@ -249,10 +249,33 @@ export const verifierRoutes = new Hono<AppEnv>()
     return c.json({ contribution: updated });
   })
   .get('/audit-log', async (c) => {
+    const sinceParam = c.req.query('since');
+    const afterIdParam = c.req.query('after_id');
     const limitParam = Number.parseInt(c.req.query('limit') ?? '100', 10);
     const limit = Number.isFinite(limitParam)
       ? Math.min(Math.max(limitParam, 1), 300)
       : 100;
+
+    const conditions: SQL[] = [];
+    if (sinceParam) {
+      const sinceDate = new Date(sinceParam);
+      if (Number.isNaN(sinceDate.getTime())) {
+        return c.json(
+          { error: { code: 'INVALID_QUERY', message: 'Parameter since tidak valid' } },
+          400,
+        );
+      }
+      conditions.push(gte(auditLogs.occurredAt, sinceDate));
+    }
+    if (afterIdParam) {
+      if (!isUuid(afterIdParam)) {
+        return c.json(
+          { error: { code: 'INVALID_QUERY', message: 'Parameter after_id tidak valid' } },
+          400,
+        );
+      }
+      conditions.push(ne(auditLogs.id, afterIdParam));
+    }
 
     const rows = await db
       .select({
@@ -265,7 +288,8 @@ export const verifierRoutes = new Hono<AppEnv>()
       .from(auditLogs)
       .leftJoin(reports, eq(reports.id, auditLogs.reportId))
       .leftJoin(regencies, eq(regencies.id, auditLogs.regencyId))
-      .orderBy(desc(auditLogs.occurredAt))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id))
       .limit(limit);
 
     const items = rows.map((row) => ({

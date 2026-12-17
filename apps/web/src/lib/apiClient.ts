@@ -1,5 +1,8 @@
 import type {
   AdminAuthorityWithUsers,
+  AdminCrawlerTriggerItem,
+  AdminCrawlerTriggerPayload,
+  AdminCrawlerTriggerResponse,
   AdminPasswordResetResponse,
   ApiErrorResponse,
   AuditLogItem,
@@ -232,8 +235,14 @@ export const publicApi = {
       `/api/v1/scorecard/authorities/${encodeURIComponent(slug)}`,
     ),
 
-  listAuditLog: (params?: { regency?: string; limit?: number }) =>
-    apiFetch<{ items: AuditLogItem[]; total: number }>('/api/v1/audit-log', { query: params }),
+  listAuditLog: (
+    params?: { regency?: string; limit?: number; since?: string; after_id?: string },
+    options?: { signal?: AbortSignal },
+  ) =>
+    apiFetch<{ items: AuditLogItem[]; total: number }>('/api/v1/audit-log', {
+      query: params,
+      signal: options?.signal,
+    }),
 };
 
 export const authApi = {
@@ -312,9 +321,13 @@ export const verifierApi = {
       { method: 'POST', body: payload },
     ),
 
-  listFullAuditLog: (params?: { limit?: number }) =>
+  listFullAuditLog: (
+    params?: { limit?: number; since?: string; after_id?: string },
+    options?: { signal?: AbortSignal },
+  ) =>
     apiFetch<{ items: VerifierAuditLogItem[]; total: number }>('/api/v1/verifier/audit-log', {
       query: params,
+      signal: options?.signal,
     }),
 };
 
@@ -327,4 +340,15 @@ export const adminApi = {
       `/api/v1/admin/users/${encodeURIComponent(userId)}/password`,
       { method: 'PATCH', body: payload },
     ),
+
+  triggerCrawler: (payload: AdminCrawlerTriggerPayload) =>
+    apiFetch<AdminCrawlerTriggerResponse>('/api/v1/admin/crawler/trigger', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  listCrawlerHistory: (params?: { limit?: number }) =>
+    apiFetch<{ items: AdminCrawlerTriggerItem[] }>('/api/v1/admin/crawler/history', {
+      query: params,
+    }),
 };

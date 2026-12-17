@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, Optional
@@ -78,11 +79,76 @@ class DecisionClient:
             return base
         return f"{base}/{rel}"
 
+    def _uses_openai_decisions_format(self, endpoint: str) -> bool:
+        endpoint_lower = endpoint.rstrip("/").lower()
+        if endpoint_lower.endswith("/v1/systemone") or endpoint_lower.endswith("/api/alpha/decisions"):
+            return False
+        model_lower = (self.config.model or "").strip().lower()
+        return endpoint_lower.endswith("/decisions") and "jev" not in model_lower
+
+    @staticmethod
+    def _serialize_input_image(asset: ImageAsset | dict[str, Any]) -> dict[str, Any]:
+        if isinstance(asset, ImageAsset):
+            return asset.to_input_image_dict()
+        raw = dict(asset)
+        if "image_url" in raw:
+            return {
+                "type": raw.get("type") or "input_image",
+                "image_url": raw["image_url"],
+            }
+        fmt = str(raw.get("format") or "jpg").lower()
+        if fmt not in ("png", "jpg", "jpeg"):
+            fmt = "jpg"
+        return ImageAsset(
+            format=fmt,  # type: ignore[arg-type]
+            data_base64=str(raw.get("data_base64") or ""),
+        ).to_input_image_dict()
+
+    @staticmethod
+    def _serialize_openai_question(
+        key: str,
+        question: Question | dict[str, Any],
+    ) -> dict[str, Any]:
+        if hasattr(question, "to_openai_dict"):
+            return question.to_openai_dict(key)  # type: ignore[union-attr]
+        raw = dict(question)
+        q_type = str(raw.get("type") or "").strip().lower()
+        if q_type == "noul":
+            return {
+                "name": key,
+                "type": "predicate",
+                "instructions": raw.get("instructions", ""),
+            }
+        if q_type == "choice" and "choices" not in raw and isinstance(raw.get("criteria"), dict):
+            return {
+                "name": key,
+                "type": "choice",
+                "instructions": raw.get("instructions", ""),
+                "choices": [
+                    {"value": str(k), "description": str(v)}
+                    for k, v in raw["criteria"].items()
+                ],
+            }
+        if q_type == "score" and "levels" not in raw and isinstance(raw.get("criteria"), list):
+            return {
+                "name": key,
+                "type": "score",
+                "instructions": raw.get("instructions", ""),
+                "levels": [
+                    {"label": str(item), "description": str(item)}
+                    for item in raw["criteria"]
+                ],
+            }
+        raw.setdefault("name", key)
+        return raw
+
     def evaluate(
         self,
         state: Any,
         questions: Mapping[str, Question | dict[str, Any]],
         assets: Optional[Mapping[str, ImageAsset | dict[str, Any]]] = None,
+        *,
+        use_openai_format: Optional[bool] = None,
     ) -> DecisionResponse:
         if not self.config.api_key:
             raise DecisionAPIError(
@@ -90,30 +156,59 @@ class DecisionClient:
                 transient=False,
             )
 
-        serialized_questions = {
-            key: (q.to_dict() if hasattr(q, "to_dict") else dict(q))
-            for key, q in questions.items()
-        }
-
-        payload: dict[str, Any] = {
-            "model": self.config.model,
-            "state": state,
-            "questions": serialized_questions,
-        }
+        endpoint = self._resolve_endpoint()
+        openai_mode = (
+            self._uses_openai_decisions_format(endpoint)
+            if use_openai_format is None
+            else use_openai_format
+        )
 
         headers = {
             "Authorization": f"Bearer {self.config.api_key}",
             "Content-Type": "application/json",
         }
 
-        if assets:
-            payload["assets"] = {
-                key: (a.to_dict() if hasattr(a, "to_dict") else dict(a))
-                for key, a in assets.items()
-            }
-            headers["TypeSafe-Danger-Zone-Images"] = "true"
+        if openai_mode:
+            state_text = (
+                state
+                if isinstance(state, str)
+                else json.dumps(state, ensure_ascii=False)
+            )
+            content: list[dict[str, Any]] = [
+                {"type": "input_text", "text": state_text}
+            ]
+            if assets:
+                for asset in assets.values():
+                    content.append(self._serialize_input_image(asset))
 
-        endpoint = self._resolve_endpoint()
+            payload: dict[str, Any] = {
+                "model": self.config.model,
+                "input": [{"role": "user", "content": content}],
+                "questions": [
+                    self._serialize_openai_question(key, q)
+                    for key, q in questions.items()
+                ],
+            }
+        else:
+            serialized_questions = {
+                key: (q.to_dict() if hasattr(q, "to_dict") else dict(q))
+                for key, q in questions.items()
+            }
+
+            payload = {
+                "model": self.config.model,
+                "state": state,
+                "questions": serialized_questions,
+            }
+
+            if assets:
+                payload["assets"] = {
+                    key: (a.to_dict() if hasattr(a, "to_dict") else dict(a))
+                    for key, a in assets.items()
+                }
+                headers["TypeSafe-Danger-Zone-Images"] = "true"
+
+        question_keys = list(questions.keys())
         max_attempts = max(1, self.config.max_retries + 1)
 
         for attempt in range(max_attempts):
@@ -167,7 +262,7 @@ class DecisionClient:
                     transient=False,
                 ) from exc
 
-            return DecisionResponse.from_dict(body)
+            return DecisionResponse.from_dict(body, question_keys=question_keys)
 
         raise DecisionAPIError("Decision API failed unexpectedly", transient=True)
 

@@ -282,6 +282,67 @@ export const AdminPasswordResetSchema = z.object({
   reason: z.string().trim().min(5).default('Reset password operasional oleh Admin'),
 });
 
+export const CrawlerTargetSchema = z.enum(['instagram.com']);
+export type CrawlerTarget = z.infer<typeof CrawlerTargetSchema>;
+
+const DEFAULT_CRAWLER_TRIGGER_NOTE =
+  'Pemicuan crawler manual melalui Konsol Admin';
+
+export const AdminCrawlerTriggerSchema = z.object({
+  target: CrawlerTargetSchema.default('instagram.com'),
+  tags: z.array(z.string()).transform((rawTags, ctx) => {
+    const seen = new Set<string>();
+    const normalized: string[] = [];
+
+    for (const raw of rawTags) {
+      const cleaned = raw.trim().replace(/^#+/, '');
+      if (cleaned.length === 0) {
+        continue;
+      }
+      if (/[\s\u0000-\u001F\u007F]/.test(cleaned)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Tag "${cleaned}" tidak boleh mengandung spasi atau karakter kontrol`,
+        });
+        return z.NEVER;
+      }
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        normalized.push(cleaned);
+      }
+    }
+
+    if (normalized.length < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Minimal 1 tag wajib diisi',
+      });
+      return z.NEVER;
+    }
+
+    if (normalized.length > 30) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Maksimal 30 tag per pemicuan crawler',
+      });
+      return z.NEVER;
+    }
+
+    return normalized;
+  }),
+  note: z
+    .string()
+    .trim()
+    .max(200, 'Catatan maksimal 200 karakter')
+    .optional()
+    .transform((val) =>
+      val && val.length > 0 ? val : DEFAULT_CRAWLER_TRIGGER_NOTE,
+    ),
+});
+
+export type AdminCrawlerTriggerInput = z.infer<typeof AdminCrawlerTriggerSchema>;
+
 export const CitizenContributionRequestSchema = z.object({
   jalan_landmark: z.string().trim().max(255).nullable().optional(),
   observed_date: z
