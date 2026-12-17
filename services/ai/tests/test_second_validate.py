@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -94,9 +95,17 @@ def _make_config(cache_dir: str = "services/ai/data/cache") -> AIConfig:
     )
 
 
+def _recent_date_str(days_ago: int = 1) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).date().isoformat()
+
+
+def _recent_ts_str(days_ago: int = 1) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).replace(microsecond=0).isoformat()
+
+
 def _sample_extraction(**overrides) -> OsintExtractionResult:
     base = {
-        "date": "2026-02-14",
+        "date": _recent_date_str(1),
         "location": LocationInfo(
             provinsi="Aceh",
             regency="Aceh Tengah",
@@ -139,7 +148,7 @@ def _sample_post_dict(with_first_validation: bool = True) -> dict:
     payload = {
         "source": "instagram:tags",
         "url": "https://instagram.com/reel/aceh-longsor-1/",
-        "taken_at": "2026-02-14T10:37:05+00:00",
+        "taken_at": _recent_ts_str(1),
         "caption": "Ngeri banget longsor di #aceh #longsor",
         "thumbnail_bob": "thumb-001.jpg",
         "followed_tags": ["#aceh", "#longsor"],
@@ -400,6 +409,36 @@ class TestSecondValidateCriteriaAndGate(unittest.TestCase):
         )
         self.assertEqual(dec, "reject")
 
+        # Strict 3-day date cutoff: 4-day-old incident date rejected even if LLM sets is_recent_incident=True
+        ref_now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+        dec, reason = evaluate_second_validate_gate(
+            _sample_extraction(date="2026-12-13", is_recent_incident=True),
+            priority,
+            max_age_days=3,
+            now=ref_now,
+        )
+        self.assertEqual(dec, "reject")
+        self.assertIn("Outdated", reason)
+
+        # Missing/unparseable incident date rejected strictly
+        dec, reason = evaluate_second_validate_gate(
+            _sample_extraction(date="", is_recent_incident=True),
+            priority,
+            max_age_days=3,
+            now=ref_now,
+        )
+        self.assertEqual(dec, "reject")
+        self.assertIn("Missing or unparseable", reason)
+
+        # Exactly 3 days old passes
+        dec, _ = evaluate_second_validate_gate(
+            _sample_extraction(date="2026-12-14", is_recent_incident=True),
+            priority,
+            max_age_days=3,
+            now=ref_now,
+        )
+        self.assertEqual(dec, "auto_publish")
+
 
 class TestLocationInfoSchema(unittest.TestCase):
     def test_valid_kota_and_kabupaten(self) -> None:
@@ -622,6 +661,64 @@ class TestSecondValidateWorker(unittest.TestCase):
         self.assertTrue(out_no_url.ack)
         self.assertEqual(out_no_url.skipped_reason, "missing_url")
         harness.extract.assert_not_called()
+
+    def test_outdated_taken_at_rejected_before_osint_harness(self) -> None:
+        ref_now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+        raw_post = _sample_post_dict()
+        raw_post["url"] = "https://instagram.com/p/old-2021-flood/"
+        raw_post["taken_at"] = "2021-11-04T13:23:21+00:00"
+
+        harness = self._mock_harness()
+        decision = self._mock_decision()
+
+        out = process_second_validate(
+            json.dumps(raw_post).encode("utf-8"),
+            config=self.cfg,
+            repo=self.repo,
+            osint_harness=harness,
+            decision_client=decision,
+            now=ref_now,
+        )
+        self.assertTrue(out.ack)
+        self.assertEqual(out.skipped_reason, "outdated")
+        self.assertIsNone(out.forwarded_payload)
+        harness.extract.assert_not_called()
+        decision.evaluate.assert_not_called()
+
+        saved = self.repo.get_by_url("https://instagram.com/p/old-2021-flood/")
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved.stage, "second_validate")
+        self.assertEqual(saved.status, "reject")
+        self.assertIn("Outdated", saved.reason)
+
+    def test_outdated_osint_date_rejected_even_when_llm_marks_recent_and_taken_at_empty(self) -> None:
+        ref_now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+        raw_post = _sample_post_dict()
+        raw_post["url"] = "https://instagram.com/p/empty-taken-at-old-event/"
+        raw_post["taken_at"] = None
+
+        # Simulate LLM returning an old verified date while mistakenly setting is_recent_incident=True
+        old_extraction = _sample_extraction(date="2026-11-26", is_recent_incident=True)
+        harness = self._mock_harness(extraction=old_extraction)
+        decision = self._mock_decision()
+
+        out = process_second_validate(
+            json.dumps(raw_post).encode("utf-8"),
+            config=self.cfg,
+            repo=self.repo,
+            osint_harness=harness,
+            decision_client=decision,
+            now=ref_now,
+        )
+        self.assertTrue(out.ack)
+        self.assertIsNotNone(out.result)
+        self.assertEqual(out.result.publishing_decision, "reject")
+        self.assertFalse(out.result.is_recent_incident)
+        self.assertIn("Outdated", out.result.decision_reason)
+
+        saved = self.repo.get_by_url("https://instagram.com/p/empty-taken-at-old-event/")
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved.status, "reject")
 
 
 if __name__ == "__main__":

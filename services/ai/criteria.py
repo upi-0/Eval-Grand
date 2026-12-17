@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 from typing import Any, Literal, Optional
 
 from .config import FirstValidateCriteriaConfig
@@ -30,6 +31,70 @@ COMPLAINT_CATEGORY_CRITERIA: dict[str, str] = {
         "political commentary without a concrete local incident, or spam."
     ),
 }
+
+
+def parse_iso_date(raw: Optional[str]) -> Optional[date]:
+    """Parse an ISO-8601 date (`YYYY-MM-DD`) or timestamp into a UTC calendar `date`."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+
+    if len(cleaned) == 10 and cleaned[4] == "-" and cleaned[7] == "-":
+        try:
+            return date.fromisoformat(cleaned)
+        except ValueError:
+            return None
+
+    normalized = cleaned[:-1] + "+00:00" if cleaned.endswith(("Z", "z")) else cleaned
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError:
+        # Fallback for timestamps with trailing text or date prefix
+        if len(cleaned) >= 10:
+            try:
+                return date.fromisoformat(cleaned[:10])
+            except ValueError:
+                return None
+        return None
+
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).date()
+    return dt.date()
+
+
+def check_date_recency(
+    raw_date: Optional[str],
+    *,
+    max_age_days: int = 3,
+    now: Optional[datetime] = None,
+    require_date: bool = False,
+    label: str = "incident date",
+) -> tuple[bool, str, Optional[date]]:
+    """Deterministically verify that `raw_date` is within `max_age_days` of `now` (UTC)."""
+    ref_dt = now if now is not None else datetime.now(timezone.utc)
+    if ref_dt.tzinfo is not None:
+        today = ref_dt.astimezone(timezone.utc).date()
+    else:
+        today = ref_dt.date()
+
+    parsed = parse_iso_date(raw_date)
+    if parsed is None:
+        if require_date:
+            return False, f"Missing or unparseable {label}", None
+        return True, "", None
+
+    age_days = (today - parsed).days
+    if age_days > max_age_days:
+        return (
+            False,
+            (
+                f"Outdated {label} {parsed.isoformat()} "
+                f"({age_days} days old > max {max_age_days} days)"
+            ),
+            parsed,
+        )
+
+    return True, "", parsed
 
 
 def build_first_validate_state(
@@ -263,6 +328,10 @@ def extract_second_validate_priority(
 def evaluate_second_validate_gate(
     extraction: OsintExtractionResult,
     priority: SecondValidatePriorityScores,
+    *,
+    max_age_days: int = 3,
+    now: Optional[datetime] = None,
+    taken_at: Optional[str] = None,
 ) -> tuple[
     Literal["auto_publish", "human_verifier", "needs_more_evidence", "reject"],
     str,
@@ -273,6 +342,27 @@ def evaluate_second_validate_gate(
 
     if not extraction.is_recent_incident:
         return "reject", "Rejected: old repost / not a recent incident"
+
+    date_ok, date_reason, _ = check_date_recency(
+        extraction.date,
+        max_age_days=max_age_days,
+        now=now,
+        require_date=True,
+        label="incident date",
+    )
+    if not date_ok:
+        return "reject", f"Rejected: {date_reason}"
+
+    if taken_at:
+        taken_ok, taken_reason, _ = check_date_recency(
+            taken_at,
+            max_age_days=max_age_days,
+            now=now,
+            require_date=False,
+            label="post taken_at",
+        )
+        if not taken_ok:
+            return "reject", f"Rejected: {taken_reason}"
 
     if extraction.sensitivity_tier == "sensitive_legal":
         return (

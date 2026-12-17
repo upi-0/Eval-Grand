@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Optional
 
 from pika.channel import Channel
@@ -13,6 +14,7 @@ from ..config import AIConfig
 from ..criteria import (
     build_first_validate_questions,
     build_first_validate_state,
+    check_date_recency,
     evaluate_first_validate_gate,
     extract_first_validate_scores,
 )
@@ -63,6 +65,7 @@ def process_first_validate(
     decision_client: DecisionClient,
     fetch_image_fn: Callable[[str], PreparedThumbnail] = fetch_and_prepare_jev_image,
     upload_bob_fn: Callable[..., str] = upload_thumbnail_to_bob,
+    now: Optional[datetime] = None,
 ) -> HandlerOutcome:
     """Pure 2A First Validate workflow with null-safety, dedup, and transient retry rules."""
     if isinstance(raw_body, (bytes, bytearray)):
@@ -92,6 +95,27 @@ def process_first_validate(
             existing.status,
         )
         return HandlerOutcome(ack=True, skipped_reason="duplicate")
+
+    is_recent, age_reason, _ = check_date_recency(
+        post.taken_at,
+        max_age_days=config.first_validate.max_incident_age_days,
+        now=now,
+        require_date=False,
+        label="post taken_at",
+    )
+    if not is_recent:
+        logger.info("Rejecting outdated post in 2A url=%s (%s)", url, age_reason)
+        result = FirstValidateResult(
+            post_url=url,
+            source=source,
+            matched=False,
+            reason=age_reason,
+            evaluated_caption=False,
+            evaluated_thumbnail=False,
+            thumbnail_bob=None,
+        )
+        repo.save_first_validate(post, result)
+        return HandlerOutcome(ack=True, result=result)
 
     caption = (post.caption or "").strip()
     thumbnail_ref = (post.thumbnail_bob or "").strip()

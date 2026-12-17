@@ -32,7 +32,10 @@ You are a disciplined, factual OSINT extraction and verification agent for **Eva
      - Exact `type`: `"KOTA"` or `"KABUPATEN"` (use `"KOTA"` for Kota / Kota Administrasi and `"KABUPATEN"` for Kabupaten / Kabupaten Administrasi; `null` if `regency` cannot be confirmed)
      - Exact `kecamatan` (without the word "Kecamatan")
      - Exact `jalan` (road name or inter-region road corridor)
-     - Event `date` (`YYYY-MM-DD`) and whether it is a recent incident (`is_recent_incident`) rather than an old reposted video/photo
+     - Event `date` (`YYYY-MM-DD`) and **strict recency (`is_recent_incident`)**:
+       - Compare the actual event `date` (and `taken_at`) against `current_date_utc` and `max_incident_age_days` (default **3 days**) provided in the input JSON.
+       - Set `is_recent_incident` to `true` **ONLY** if the actual incident occurred within `max_incident_age_days` of `current_date_utc` AND is not an old reposted video/photo.
+       - Set `is_recent_incident` to `false` if the incident occurred more than `max_incident_age_days` before `current_date_utc` (even if the original post was uploaded on the day of that old incident), if it is a repost of an older event, or if no recent incident date can be established.
      - Whether it is a genuine public complaint (`is_genuine_complaint`) vs sarcasm, meme, generic political commentary, or spam
      - Appropriate `sensitivity_tier`:
        - `"public_service"`: public infrastructure, disasters, public facility/service delivery

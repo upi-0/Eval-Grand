@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Optional
 
 from pika.channel import Channel
@@ -14,6 +15,7 @@ from ..config import AIConfig
 from ..criteria import (
     build_second_validate_questions,
     build_second_validate_state,
+    check_date_recency,
     evaluate_second_validate_gate,
     extract_second_validate_priority,
 )
@@ -45,7 +47,10 @@ def _get_defaults() -> tuple[AIConfig, ValidationRepository, OsintHarness, Decis
     if _DEFAULT_REPO is None:
         _DEFAULT_REPO = ValidationRepository.from_config(_DEFAULT_CONFIG.storage)
     if _DEFAULT_HARNESS is None:
-        _DEFAULT_HARNESS = OsintHarness(config=_DEFAULT_CONFIG.agy)
+        _DEFAULT_HARNESS = OsintHarness(
+            config=_DEFAULT_CONFIG.agy,
+            max_incident_age_days=_DEFAULT_CONFIG.first_validate.max_incident_age_days,
+        )
     if _DEFAULT_CLIENT is None:
         _DEFAULT_CLIENT = DecisionClient(config=_DEFAULT_CONFIG.decision)
     return _DEFAULT_CONFIG, _DEFAULT_REPO, _DEFAULT_HARNESS, _DEFAULT_CLIENT
@@ -124,6 +129,7 @@ def process_second_validate(
     repo: ValidationRepository,
     osint_harness: OsintHarness,
     decision_client: DecisionClient,
+    now: Optional[datetime] = None,
 ) -> SecondValidateOutcome:
     """Pilar 2B Second Validate workflow: Harness (agy) -> Decision (Jev 1.14) -> Gate -> Core."""
     try:
@@ -168,6 +174,39 @@ def process_second_validate(
         )
         return SecondValidateOutcome(ack=True, skipped_reason="duplicate")
 
+    max_age_days = config.first_validate.max_incident_age_days
+    taken_ok, taken_age_reason, _ = check_date_recency(
+        post.taken_at,
+        max_age_days=max_age_days,
+        now=now,
+        require_date=False,
+        label="post taken_at",
+    )
+    if not taken_ok:
+        reject_reason = f"Rejected: {taken_age_reason}"
+        logger.info(
+            "Rejecting outdated post in 2B before OSINT url=%s (%s)",
+            url,
+            reject_reason,
+        )
+        repo.update_second_validate(
+            url,
+            status="reject",
+            scores_or_result={
+                "post_url": url,
+                "source": source,
+                "taken_at": post.taken_at,
+                "is_recent_incident": False,
+                "publishing_decision": "reject",
+                "decision_reason": reject_reason,
+            },
+            payload=post.to_crawler_dict(),
+            reason=reject_reason,
+            source=source,
+            thumbnail_bob=post.thumbnail_bob,
+        )
+        return SecondValidateOutcome(ack=True, skipped_reason="outdated")
+
     first_validation = _resolve_first_validation(post, existing)
 
     t0 = time.monotonic()
@@ -207,12 +246,26 @@ def process_second_validate(
     publishing_decision, decision_reason = evaluate_second_validate_gate(
         extraction,
         priority_breakdown,
+        max_age_days=max_age_days,
+        now=now,
+        taken_at=post.taken_at,
     )
 
     total_duration = round(time.monotonic() - t0, 3)
 
+    extraction_data = extraction.model_dump()
+    date_ok, _, _ = check_date_recency(
+        extraction.date,
+        max_age_days=max_age_days,
+        now=now,
+        require_date=True,
+        label="incident date",
+    )
+    if not date_ok:
+        extraction_data["is_recent_incident"] = False
+
     second_result = SecondValidateResult(
-        **extraction.model_dump(),
+        **extraction_data,
         post_url=url,
         source=source,
         priority_score=priority_breakdown.priority_score,

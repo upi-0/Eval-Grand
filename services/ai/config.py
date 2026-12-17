@@ -87,6 +87,7 @@ class FirstValidateCriteriaConfig:
     min_thumbnail_match: float = 0.35
     min_location_context: float = 0.5
     require_location_in_caption: bool = False
+    max_incident_age_days: int = 3
 
     @classmethod
     def from_env(cls) -> "FirstValidateCriteriaConfig":
@@ -98,6 +99,7 @@ class FirstValidateCriteriaConfig:
             require_location_in_caption=_parse_bool(
                 os.getenv("AI_FIRST_VALIDATE_REQUIRE_LOCATION"), default=False
             ),
+            max_incident_age_days=max(0, int(os.getenv("AI_MAX_INCIDENT_AGE_DAYS") or "3")),
         )
 
 
