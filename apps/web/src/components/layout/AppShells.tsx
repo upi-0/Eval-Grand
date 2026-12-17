@@ -1,15 +1,22 @@
-import React from 'react';
-import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import {
   Activity,
+  ArrowUpRight,
   Building2,
   ClipboardCheck,
   FileSearch,
   Inbox,
   KeyRound,
+  LogOut,
+  Menu,
+  Moon,
+  Radar,
   Scale,
   ScrollText,
   ShieldCheck,
+  Sun,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../store/authStore';
 import type { UserRole } from '../../types/api';
@@ -278,58 +285,284 @@ export function VerifierShell() {
 }
 
 export function AdminShell() {
+  const { user, appearance, toggleAppearance, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  // Close mobile drawer automatically on route change
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  // Close mobile drawer on Escape key
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [drawerOpen]);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/');
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <div className="eg-ribbon-verifier" />
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 200,
-          background: '#111827',
-          color: '#EEF3FA',
-          borderBottom: '1px solid #263659',
-        }}
-      >
+    <div className="eg-admin-shell">
+      {/* Mobile / Tablet Compact Dark Header (< 1024px) */}
+      <header className="eg-admin-mobile-bar">
+        <div className="eg-ribbon-verifier" />
         <div
-          className="eg-container-wide"
           style={{
-            minHeight: 56,
+            minHeight: 52,
+            padding: '6px 14px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 14,
-            flexWrap: 'wrap',
-            paddingTop: 6,
-            paddingBottom: 6,
+            gap: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <Link to="/admin" style={{ textDecoration: 'none' }}>
-              <BrandLogo inverted height={26} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen((prev) => !prev)}
+              aria-label={drawerOpen ? 'Tutup menu navigasi admin' : 'Buka menu navigasi admin'}
+              aria-expanded={drawerOpen}
+              aria-controls="admin-sidebar-nav"
+              style={{
+                width: 36,
+                height: 36,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'rgba(255,255,255,0.08)',
+                color: '#EEF3FA',
+                border: '1px solid #233352',
+                borderRadius: 'var(--radius-element)',
+                cursor: 'pointer',
+              }}
+            >
+              {drawerOpen ? <X size={18} strokeWidth={1.75} /> : <Menu size={18} strokeWidth={1.75} />}
+            </button>
+            <Link to="/admin" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
+              <BrandLogo inverted height={22} />
             </Link>
-            <KeyRound size={16} strokeWidth={1.75} color="#64C3C1" aria-label="Admin Sistem">
-              <title>Admin Sistem</title>
-            </KeyRound>
-            <nav aria-label="Navigasi Admin" style={{ display: 'flex', gap: 4 }}>
-              <NavLink to="/admin" end style={darkNavLinkStyle}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Building2 size={14} strokeWidth={1.75} /> Instansi &amp; Akun OPD
-                </span>
-              </NavLink>
-            </nav>
           </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Link to="/" style={{ fontSize: 12.5, color: '#9FB0CA' }}>
-              Forum Publik →
-            </Link>
-            <SessionMenu inverted />
-          </div>
+          <span
+            className="eg-mono"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              fontSize: 11,
+              fontWeight: 600,
+              color: '#64C3C1',
+              letterSpacing: '0.04em',
+            }}
+          >
+            <KeyRound size={12} strokeWidth={1.75} />
+            ADMIN SISTEM
+          </span>
         </div>
       </header>
 
-      <main style={{ flex: 1, padding: '20px 0 44px' }}>
+      {/* Mobile Drawer Backdrop */}
+      <div
+        className={`eg-admin-drawer-backdrop${drawerOpen ? ' is-open' : ''}`}
+        onClick={() => setDrawerOpen(false)}
+        aria-hidden="true"
+      />
+
+      {/* Dedicated Left Dark Sidebar (>= 1024px fixed 248px; < 1024px slide-over drawer) */}
+      <aside
+        id="admin-sidebar-nav"
+        aria-label="Sidebar Konsol Admin"
+        className={`eg-admin-sidebar${drawerOpen ? ' is-open' : ''}`}
+      >
+        <div className="eg-ribbon-verifier" />
+
+        {/* Brand & Admin Zone Signifier */}
+        <div
+          style={{
+            padding: '18px 16px 16px',
+            borderBottom: '1px solid #233352',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <Link to="/admin" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
+            <BrandLogo inverted height={24} />
+          </Link>
+          <div
+            className="eg-mono"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: '0.06em',
+              color: '#64C3C1',
+            }}
+          >
+            <KeyRound size={13} strokeWidth={1.75} />
+            <span>ADMIN SISTEM</span>
+          </div>
+        </div>
+
+        {/* Vertical Navigation Rail */}
+        <nav
+          aria-label="Navigasi Admin"
+          style={{
+            padding: '14px 0',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
+        >
+          <div
+            className="eg-mono"
+            style={{
+              padding: '0 16px 6px',
+              fontSize: 10.5,
+              fontWeight: 600,
+              letterSpacing: '0.07em',
+              color: '#8395B2',
+              textTransform: 'uppercase',
+            }}
+          >
+            Operasional
+          </div>
+          <NavLink to="/admin" end className="eg-admin-sidebar-link">
+            <Building2 size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
+            <span>Instansi &amp; Akun OPD</span>
+          </NavLink>
+          <NavLink to="/admin/crawler" className="eg-admin-sidebar-link">
+            <Radar size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
+            <span>Crawler Manager</span>
+          </NavLink>
+        </nav>
+
+        {/* Bottom-Anchored Sidebar Footer */}
+        <div
+          style={{
+            marginTop: 'auto',
+            borderTop: '1px solid #233352',
+            padding: '14px 14px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <Link to="/" className="eg-admin-sidebar-action">
+            <span>Forum Publik →</span>
+            <ArrowUpRight size={14} strokeWidth={1.75} style={{ color: '#8395B2' }} />
+          </Link>
+
+          <button
+            type="button"
+            onClick={toggleAppearance}
+            className="eg-admin-sidebar-action"
+            aria-label={appearance === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              {appearance === 'light' ? (
+                <Moon size={14} strokeWidth={1.75} />
+              ) : (
+                <Sun size={14} strokeWidth={1.75} />
+              )}
+              <span>{appearance === 'light' ? 'Mode Gelap' : 'Mode Terang'}</span>
+            </span>
+          </button>
+
+          {user && (
+            <div
+              style={{
+                marginTop: 4,
+                paddingTop: 10,
+                borderTop: '1px solid #233352',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: '#EEF3FA',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {user.display_label}
+                  </span>
+                  <span
+                    className="eg-mono"
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: '1px 5px',
+                      borderRadius: 'var(--radius-inner)',
+                      background: 'rgba(232, 185, 49, 0.2)',
+                      color: '#F2C94C',
+                      flexShrink: 0,
+                    }}
+                  >
+                    ADMIN
+                  </span>
+                </div>
+                <span
+                  className="eg-mono"
+                  style={{
+                    fontSize: 11.5,
+                    color: '#8395B2',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {user.email}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="eg-admin-sidebar-action"
+                style={{
+                  color: '#F6828C',
+                  borderColor: 'rgba(246, 130, 140, 0.3)',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <LogOut size={14} strokeWidth={1.75} />
+                  <span>{loggingOut ? 'Keluar...' : 'Keluar'}</span>
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="eg-admin-main">
         <Outlet />
       </main>
     </div>

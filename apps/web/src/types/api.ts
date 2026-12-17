@@ -585,3 +585,27 @@ export interface AdminPasswordResetResponse {
   email: string;
   revoked_sessions: number;
 }
+
+export type CrawlerTarget = 'instagram.com';
+
+export interface AdminCrawlerTriggerPayload {
+  target: CrawlerTarget;
+  tags: string[];
+  note?: string;
+}
+
+export interface AdminCrawlerTriggerItem {
+  id: string;
+  target: CrawlerTarget;
+  tags: string[];
+  exchange: string;
+  routing_key: string;
+  note: string | null;
+  triggered_by: string;
+  triggered_at: string;
+}
+
+export interface AdminCrawlerTriggerResponse {
+  status: 'queued';
+  trigger: AdminCrawlerTriggerItem;
+}

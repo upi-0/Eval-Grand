@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ShieldCheck } from 'lucide-react';
+import { Pause, Play, ShieldCheck } from 'lucide-react';
 import { ApiError, publicApi, verifierApi } from '../../lib/apiClient';
 import { formatRegencyFromSlug } from '../../lib/slugs';
 import type { AuditLogItem, VerifierAuditLogItem } from '../../types/api';
+
+const POLL_INTERVAL_MS = 3000;
+const NEW_ROW_HIGHLIGHT_MS = 2000;
 
 interface NormalizedAuditRow {
   id: string;
@@ -47,32 +50,72 @@ function normalizeVerifierRow(entry: VerifierAuditLogItem): NormalizedAuditRow {
 
 export function AuditLogPage({ includeInternal = false }: { includeInternal?: boolean }) {
   const { regency } = useParams();
+  const pageLimit = includeInternal ? 150 : 100;
+
   const [rows, setRows] = useState<NormalizedAuditRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set());
   const [actionFilter, setActionFilter] = useState('');
 
+  const latestCursorRef = useRef<{ since: string; afterId: string } | null>(null);
+  const knownIdsRef = useRef<Set<string>>(new Set());
+  const highlightTimersRef = useRef<number[]>([]);
+  const wasPausedRef = useRef(false);
+
+  const clearHighlightTimers = useCallback(() => {
+    for (const id of highlightTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    highlightTimersRef.current = [];
+  }, []);
+
+  const fetchAuditBatch = useCallback(
+    (cursor: { since: string; afterId: string } | null, signal?: AbortSignal) => {
+      const incrementalParams = cursor
+        ? { since: cursor.since, after_id: cursor.afterId }
+        : {};
+      return includeInternal
+        ? verifierApi
+            .listFullAuditLog({ limit: pageLimit, ...incrementalParams }, { signal })
+            .then((res) => res.items.map(normalizeVerifierRow))
+        : publicApi
+            .listAuditLog({ regency, limit: pageLimit, ...incrementalParams }, { signal })
+            .then((res) => res.items.map(normalizePublicRow));
+    },
+    [includeInternal, pageLimit, regency],
+  );
+
+  // Initial load on route/scope change
   useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
+
+    clearHighlightTimers();
+    latestCursorRef.current = null;
+    knownIdsRef.current = new Set();
+    setHighlightedIds(new Set());
     setLoading(true);
     setError(null);
+    setPollError(null);
 
-    const request = includeInternal
-      ? verifierApi.listFullAuditLog({ limit: 150 }).then((res) => res.items.map(normalizeVerifierRow))
-      : publicApi
-          .listAuditLog({ regency, limit: 100 })
-          .then((res) => res.items.map(normalizePublicRow));
-
-    request
+    fetchAuditBatch(null, controller.signal)
       .then((normalized) => {
-        if (!cancelled) {
-          setRows(normalized);
+        if (cancelled) return;
+        setRows(normalized);
+        knownIdsRef.current = new Set(normalized.map((item) => item.id));
+        if (normalized.length > 0) {
+          latestCursorRef.current = {
+            since: normalized[0].occurred_at,
+            afterId: normalized[0].id,
+          };
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof ApiError ? err.message : 'Gagal memuat catatan audit log.');
-        }
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return;
+        setError(err instanceof ApiError ? err.message : 'Gagal memuat catatan audit log.');
       })
       .finally(() => {
         if (!cancelled) {
@@ -82,8 +125,129 @@ export function AuditLogPage({ includeInternal = false }: { includeInternal?: bo
 
     return () => {
       cancelled = true;
+      controller.abort();
+      clearHighlightTimers();
     };
-  }, [includeInternal, regency]);
+  }, [fetchAuditBatch, clearHighlightTimers]);
+
+  // Sequential 3-second incremental polling with tab visibility pause/resume
+  useEffect(() => {
+    if (loading || isPaused) {
+      if (isPaused) {
+        wasPausedRef.current = true;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let timerId: number | null = null;
+    let activeController: AbortController | null = null;
+
+    const clearTimer = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      if (cancelled || document.hidden) return;
+      clearTimer();
+      timerId = window.setTimeout(() => {
+        void runPoll();
+      }, POLL_INTERVAL_MS);
+    };
+
+    const runPoll = async () => {
+      if (cancelled || document.hidden) return;
+      clearTimer();
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+
+      try {
+        const incoming = await fetchAuditBatch(latestCursorRef.current, controller.signal);
+        if (cancelled) return;
+
+        setPollError(null);
+        setError(null);
+
+        if (incoming.length > 0) {
+          const brandNew = incoming.filter((item) => !knownIdsRef.current.has(item.id));
+          if (brandNew.length > 0) {
+            const idsToHighlight = brandNew.map((item) => item.id);
+            latestCursorRef.current = {
+              since: brandNew[0].occurred_at,
+              afterId: brandNew[0].id,
+            };
+
+            setRows((prev) => {
+              const existingIds = new Set(prev.map((item) => item.id));
+              const dedupedNew = brandNew.filter((item) => !existingIds.has(item.id));
+              if (dedupedNew.length === 0) return prev;
+              const merged = [...dedupedNew, ...prev].slice(0, pageLimit);
+              knownIdsRef.current = new Set(merged.map((item) => item.id));
+              return merged;
+            });
+
+            for (const id of idsToHighlight) {
+              knownIdsRef.current.add(id);
+            }
+
+            setHighlightedIds((prev) => {
+              const next = new Set(prev);
+              for (const id of idsToHighlight) next.add(id);
+              return next;
+            });
+            const removeTimer = window.setTimeout(() => {
+              setHighlightedIds((prev) => {
+                const next = new Set(prev);
+                for (const id of idsToHighlight) next.delete(id);
+                return next;
+              });
+            }, NEW_ROW_HIGHLIGHT_MS);
+            highlightTimersRef.current.push(removeTimer);
+          }
+        }
+      } catch (err) {
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return;
+        setPollError(
+          err instanceof ApiError
+            ? `Gagal memperbarui log (${err.message}). Mencoba lagi dalam 3 detik…`
+            : 'Koneksi pembaruan terganggu. Mencoba lagi dalam 3 detik…',
+        );
+      } finally {
+        if (!cancelled) {
+          scheduleNext();
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        clearTimer();
+        activeController?.abort();
+      } else {
+        void runPoll();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    if (wasPausedRef.current) {
+      wasPausedRef.current = false;
+      void runPoll();
+    } else {
+      scheduleNext();
+    }
+
+    return () => {
+      cancelled = true;
+      clearTimer();
+      activeController?.abort();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [loading, isPaused, fetchAuditBatch, pageLimit]);
 
   const logs = useMemo(() => {
     if (!actionFilter) return rows;
@@ -137,23 +301,83 @@ export function AuditLogPage({ includeInternal = false }: { includeInternal?: bo
           </div>
         </div>
 
-        <select
-          className="eg-select"
-          style={{ width: 'auto' }}
-          value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
-          aria-label="Filter aksi audit"
-        >
-          <option value="">Semua Aksi Tata Kelola</option>
-          <option value="AUTO_PUBLISH">AUTO_PUBLISH</option>
-          <option value="VERIFIER_APPROVE">VERIFIER_APPROVE</option>
-          <option value="OPD_RESPONSE">OPD_RESPONSE</option>
-          <option value="OPD_RESOLVE">OPD_RESOLVE</option>
-          <option value="SLA_OVERDUE_ESCALATION">SLA_OVERDUE_ESCALATION</option>
-          <option value="SLA_REOPENED_DISPUTE">SLA_REOPENED_DISPUTE</option>
-          {includeInternal && <option value="REJECT">REJECT</option>}
-        </select>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '5px 10px',
+              borderRadius: 'var(--radius-element)',
+              border: '1px solid var(--color-border)',
+              background: 'var(--color-background-muted)',
+              fontSize: 12,
+              color: 'var(--color-text-secondary)',
+            }}
+            aria-live="polite"
+          >
+            <span className={`eg-live-dot${isPaused ? ' is-paused' : ''}`} aria-hidden="true" />
+            <span className="eg-mono" style={{ fontWeight: 600 }}>
+              {isPaused ? 'Dijeda' : 'Live 3s'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsPaused((prev) => !prev)}
+              aria-label={isPaused ? 'Lanjutkan pembaruan otomatis' : 'Jeda pembaruan otomatis'}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                marginLeft: 4,
+                padding: '2px 7px',
+                borderRadius: 'var(--radius-inner)',
+                border: '1px solid var(--color-border)',
+                background: 'var(--color-background-surface)',
+                color: 'var(--color-text-primary)',
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {isPaused ? <Play size={11} strokeWidth={2} /> : <Pause size={11} strokeWidth={2} />}
+              {isPaused ? 'Lanjutkan' : 'Jeda'}
+            </button>
+          </div>
+
+          <select
+            className="eg-select"
+            style={{ width: 'auto' }}
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            aria-label="Filter aksi audit"
+          >
+            <option value="">Semua Aksi Tata Kelola</option>
+            <option value="AUTO_PUBLISH">AUTO_PUBLISH</option>
+            <option value="VERIFIER_APPROVE">VERIFIER_APPROVE</option>
+            <option value="OPD_RESPONSE">OPD_RESPONSE</option>
+            <option value="OPD_RESOLVE">OPD_RESOLVE</option>
+            <option value="SLA_OVERDUE_ESCALATION">SLA_OVERDUE_ESCALATION</option>
+            <option value="SLA_REOPENED_DISPUTE">SLA_REOPENED_DISPUTE</option>
+            {includeInternal && <option value="REJECT">REJECT</option>}
+          </select>
+        </div>
       </div>
+
+      {pollError && !error && (
+        <div
+          role="status"
+          style={{
+            padding: '7px 12px',
+            borderRadius: 'var(--radius-element)',
+            background: 'var(--color-background-muted)',
+            border: '1px solid var(--color-border)',
+            color: 'var(--color-text-secondary)',
+            fontSize: 12,
+          }}
+        >
+          {pollError}
+        </div>
+      )}
 
       {error && (
         <div
@@ -207,7 +431,10 @@ export function AuditLogPage({ includeInternal = false }: { includeInternal?: bo
               logs.map((entry) => {
                 const reportLinkTarget = entry.report_public_id || entry.report_id;
                 return (
-                  <tr key={entry.id}>
+                  <tr
+                    key={entry.id}
+                    className={highlightedIds.has(entry.id) ? 'eg-audit-row-new' : undefined}
+                  >
                     <td
                       className="eg-mono"
                       style={{
