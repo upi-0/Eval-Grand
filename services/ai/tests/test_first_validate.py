@@ -227,6 +227,74 @@ class TestDecisionClient(unittest.TestCase):
         self.assertFalse(ctx.exception.transient)
         self.assertEqual(session.post.call_count, 1)
 
+    def test_openai_decisions_endpoint_sends_input_image_base64_and_parses_list_answers(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.post.return_value = _mock_http_response(
+            200,
+            {
+                "model": "gpt-6-luna-decisions",
+                "answers": [
+                    {"name": "is_ok", "type": "predicate", "probability": 0.91},
+                    {
+                        "name": "cat",
+                        "type": "choice",
+                        "choice": "public_infrastructure",
+                        "confidence": 0.96,
+                        "probabilities": [
+                            {"value": "public_infrastructure", "probability": 0.96},
+                            {"value": "not_actionable", "probability": 0.04},
+                        ],
+                    },
+                    {
+                        "name": "sev",
+                        "type": "score",
+                        "score": 0.8,
+                        "confidence": 0.75,
+                    },
+                ],
+                "usage": {"input_tokens": 512, "output_tokens": 0},
+            },
+        )
+        cfg = DecisionConfig(
+            base_url="https://inference.samudracorp.web.id",
+            endpoint="/v1/decisions",
+            api_key="smdr-key",
+            model="gpt-6-luna-decisions",
+        )
+        client = DecisionClient(config=cfg, session=session, sleep_fn=lambda _: None)
+
+        resp = client.evaluate(
+            state={"caption": "Jalan rusak", "thumbnail": "thumb_01"},
+            questions={
+                "is_ok": Noul("Is actionable?"),
+                "cat": Choice("Category?", {"public_infrastructure": "Road", "not_actionable": "Ad"}),
+                "sev": Score("Severity?", criteria=["low", "high"]),
+            },
+            assets={"thumb_01": ImageAsset(format="jpg", data_base64="AAAA")},
+        )
+
+        called_url = session.post.call_args.args[0]
+        called_headers = session.post.call_args.kwargs["headers"]
+        sent_json = session.post.call_args.kwargs["json"]
+        self.assertEqual(called_url, "https://inference.samudracorp.web.id/v1/decisions")
+        self.assertNotIn("TypeSafe-Danger-Zone-Images", called_headers)
+        self.assertIn("input", sent_json)
+        self.assertNotIn("assets", sent_json)
+        content = sent_json["input"][0]["content"]
+        self.assertEqual(content[0]["type"], "input_text")
+        self.assertEqual(
+            content[1],
+            {"type": "input_image", "image_url": "data:image/jpeg;base64,AAAA"},
+        )
+        self.assertEqual(sent_json["questions"][0]["type"], "predicate")
+        self.assertEqual(sent_json["questions"][0]["name"], "is_ok")
+        self.assertEqual(sent_json["questions"][1]["choices"][0]["value"], "public_infrastructure")
+        self.assertAlmostEqual(resp.get_noul("is_ok"), 0.91)
+        self.assertEqual(resp.get_choice("cat").choice, "public_infrastructure")
+        self.assertAlmostEqual(resp.get_choice("cat").probabilities["public_infrastructure"], 0.96)
+        self.assertAlmostEqual(resp.get_score("sev").score, 0.8)
+        self.assertIn("is_ok", resp.raw_answers_dict())
+
 
 class TestMediaAndStorage(unittest.TestCase):
     def test_png_and_webp_normalization(self) -> None:

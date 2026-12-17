@@ -57,6 +57,35 @@ class HandlerOutcome:
     skipped_reason: Optional[str] = None
 
 
+def _resolve_thumbnail_ref(post: PostPayload) -> str:
+    direct = (post.thumbnail_bob or "").strip()
+    if direct:
+        return direct
+    metadata = post.metadata or {}
+    meta_thumb = metadata.get("thumbnail_url")
+    if isinstance(meta_thumb, str):
+        return meta_thumb.strip()
+    return ""
+
+
+def _build_thumbnail_assets(
+    prepared_thumb: Optional[PreparedThumbnail],
+    *,
+    decision_client: DecisionClient,
+) -> Optional[dict[str, Any]]:
+    if prepared_thumb is None:
+        return None
+    endpoint = ""
+    if hasattr(decision_client, "_resolve_endpoint"):
+        endpoint = decision_client._resolve_endpoint()
+    if (
+        hasattr(decision_client, "_uses_openai_decisions_format")
+        and decision_client._uses_openai_decisions_format(endpoint)
+    ):
+        return {_THUMBNAIL_ASSET_KEY: prepared_thumb.asset.to_input_image_dict()}
+    return {_THUMBNAIL_ASSET_KEY: prepared_thumb.asset}
+
+
 def process_first_validate(
     raw_body: bytes | str | dict[str, Any],
     *,
@@ -118,7 +147,7 @@ def process_first_validate(
         return HandlerOutcome(ack=True, result=result)
 
     caption = (post.caption or "").strip()
-    thumbnail_ref = (post.thumbnail_bob or "").strip()
+    thumbnail_ref = _resolve_thumbnail_ref(post)
 
     if not caption and not thumbnail_ref:
         result = FirstValidateResult(
@@ -171,7 +200,7 @@ def process_first_validate(
         has_caption=has_caption,
         has_thumbnail=has_thumbnail,
     )
-    assets = {_THUMBNAIL_ASSET_KEY: prepared_thumb.asset} if prepared_thumb is not None else None
+    assets = _build_thumbnail_assets(prepared_thumb, decision_client=decision_client)
 
     try:
         decision_response = decision_client.evaluate(
@@ -206,7 +235,7 @@ def process_first_validate(
             evaluated_thumbnail=has_thumbnail,
             thumbnail_bob=None,
             scores=scores,
-            raw_answers=decision_response.raw.get("answers", {}),
+            raw_answers=decision_response.raw_answers_dict(),
         )
         repo.save_first_validate(post, result)
         return HandlerOutcome(ack=True, result=result)
@@ -250,7 +279,7 @@ def process_first_validate(
         evaluated_thumbnail=has_thumbnail,
         thumbnail_bob=uploaded_bob_key,
         scores=scores,
-        raw_answers=decision_response.raw.get("answers", {}),
+        raw_answers=decision_response.raw_answers_dict(),
     )
     repo.save_first_validate(post, result)
 
