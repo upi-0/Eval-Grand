@@ -1,12 +1,16 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ArrowRight, MapPin, Search, ShieldCheck } from 'lucide-react';
 import { CategoryPill } from '../../components/civic/CategoryPill';
 import { CivicReportCard } from '../../components/civic/CivicReportCard';
+import { ApiError, publicApi } from '../../lib/apiClient';
 import { formatRegencyDisplayName } from '../../lib/slugs';
-import { projectPublicCase } from '../../lib/visibility';
-import { useCore } from '../../store/coreStore';
-import type { IncidentCategory } from '../../types/core';
+import type {
+  IncidentCategory,
+  OverviewResponse,
+  PublicReport,
+  RegencyListItem,
+} from '../../types/api';
 
 const CATEGORIES: IncidentCategory[] = [
   'Banjir',
@@ -18,67 +22,127 @@ const CATEGORIES: IncidentCategory[] = [
   'Lingkungan',
 ];
 
-export function LandingPage() {
-  const { state, scorecardRows } = useCore();
+export interface LandingPageProps {
+  initialOverview?: OverviewResponse | null;
+  initialRegencies?: RegencyListItem[];
+  initialError?: string | null;
+}
+
+export function LandingPage({
+  initialOverview = null,
+  initialRegencies = [],
+  initialError = null,
+}: LandingPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = (searchParams.get('q') || '').trim().toLowerCase();
   const selectedCategory = searchParams.get('category') || '';
 
-  const publishedCases = useMemo(() => {
-    return state.cases
-      .filter((c) => c.payload.validations.second.publishing_decision === 'auto_publish')
-      .map(projectPublicCase)
-      .sort((a, b) => b.priority_score - a.priority_score);
-  }, [state.cases]);
+  const [expandedReports, setExpandedReports] = useState<PublicReport[] | null>(null);
+  const [loadingReports, setLoadingReports] = useState(false);
+  const [reportsError, setReportsError] = useState<string | null>(null);
+
+  const isFiltering = Boolean(q || selectedCategory);
+
+  useEffect(() => {
+    if (!isFiltering || expandedReports !== null) return;
+    let cancelled = false;
+    setLoadingReports(true);
+    setReportsError(null);
+
+    publicApi
+      .listReports({ limit: 100 })
+      .then((res) => {
+        if (!cancelled) {
+          setExpandedReports(res.items);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setReportsError(
+            err instanceof ApiError
+              ? err.message
+              : 'Gagal memuat daftar laporan lengkap untuk pencarian.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingReports(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isFiltering, expandedReports]);
+
+  const topReports = useMemo(() => {
+    return [...(initialOverview?.top_reports ?? [])].sort(
+      (a, b) => b.priority_score - a.priority_score,
+    );
+  }, [initialOverview]);
+
+  const activeFeedSource = useMemo(() => {
+    if (isFiltering && expandedReports !== null) {
+      return [...expandedReports].sort((a, b) => b.priority_score - a.priority_score);
+    }
+    return topReports;
+  }, [isFiltering, expandedReports, topReports]);
 
   const regencies = useMemo(() => {
-    const map = new Map<string, { slug: string; name: string; provinsi: string; count: number; overdue: number }>();
-    for (const c of publishedCases) {
-      if (!c.regency_slug || c.regency_slug === 'lainnya') continue;
-      const name = formatRegencyDisplayName(c.location.regency, c.location.type);
-      if (!name) continue;
-      if (!map.has(c.regency_slug)) {
-        map.set(c.regency_slug, {
-          slug: c.regency_slug,
-          name,
-          provinsi: c.location.provinsi || '',
-          count: 0,
-          overdue: 0,
-        });
+    return [...initialRegencies].sort((a, b) => {
+      if (a.slug === 'kota-bandung' || a.is_pilot !== b.is_pilot) {
+        if (a.slug === 'kota-bandung') return -1;
+        if (b.slug === 'kota-bandung') return 1;
+        if (a.is_pilot !== b.is_pilot) return a.is_pilot ? -1 : 1;
       }
-      const entry = map.get(c.regency_slug)!;
-      entry.count += 1;
-      if (c.sla_status === 'overdue' || c.sla_status === 'disputed') entry.overdue += 1;
-    }
-    return Array.from(map.values()).sort((a, b) => {
-      if (a.slug === 'kota-bandung') return -1;
-      if (b.slug === 'kota-bandung') return 1;
-      return b.count - a.count;
+      return b.published_count - a.published_count;
     });
-  }, [publishedCases]);
+  }, [initialRegencies]);
 
   const filteredFeed = useMemo(() => {
-    return publishedCases.filter((item) => {
-      if (selectedCategory && !item.category.includes(selectedCategory as IncidentCategory)) {
+    return activeFeedSource.filter((item) => {
+      if (selectedCategory && !item.categories.includes(selectedCategory as IncidentCategory)) {
         return false;
       }
       if (q) {
-        const regencyName = formatRegencyDisplayName(item.location.regency, item.location.type);
-        const hay = `${item.context} ${regencyName} ${item.location.provinsi} ${item.location.kecamatan} ${item.location.jalan}`.toLowerCase();
+        const regencyName =
+          item.location.regency_display ||
+          formatRegencyDisplayName(item.location.regency, item.location.type);
+        const hay =
+          `${item.context} ${regencyName} ${item.location.provinsi} ${item.location.kecamatan} ${item.location.jalan}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [publishedCases, q, selectedCategory]);
+  }, [activeFeedSource, q, selectedCategory]);
 
-  const overdueCount = publishedCases.filter((c) => c.sla_status === 'overdue' || c.sla_status === 'disputed').length;
-  const avgSubstantive =
-    scorecardRows.length > 0
-      ? Math.round(scorecardRows.reduce((acc, r) => acc + r.substantive_rate, 0) / scorecardRows.length)
-      : 0;
+  const publishedTotal = initialOverview?.stats.publishedTotal ?? topReports.length;
+  const overdueTotal =
+    initialOverview?.stats.overdueTotal ??
+    topReports.filter((c) => c.sla_status === 'overdue' || c.sla_status === 'disputed').length;
+  const resolvedTotal =
+    initialOverview?.stats.resolvedTotal ??
+    topReports.filter((c) => c.sla_status === 'resolved').length;
 
   return (
     <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
+      {initialError && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-element)',
+            background: 'var(--eg-warning-tint)',
+            border: '1px solid var(--eg-warning-border)',
+            color: 'var(--eg-warning-ink)',
+            fontSize: 13,
+          }}
+        >
+          Sebagian data awal gagal dimuat dari server API: {initialError}
+        </div>
+      )}
+
       {/* Asymmetric 7/5 Editorial Civic Hero with 1px Vertical Divider */}
       <section className="eg-hero-grid">
         <div className="eg-hero-left">
@@ -109,8 +173,9 @@ export function LandingPage() {
           </h1>
 
           <p className="eg-prose" style={{ margin: 0, color: 'var(--color-text-secondary)' }}>
-            Eval Grand memvalidasi keluhan warga dari media sosial dengan AI Decision Model (Jev 1.14), menyamarkan
-            identitas pribadi (PII), dan mengaudit kecepatan serta substansi tindak lanjut Pemda dan APH secara terbuka.
+            Eval Grand memvalidasi keluhan warga dari media sosial dengan AI Decision Model (Jev
+            1.14), menyamarkan identitas pribadi (PII), dan mengaudit kecepatan serta substansi
+            tindak lanjut Pemda dan APH secara terbuka.
           </p>
 
           {/* Search & Pilot Province Selector (Hairline-Structured — Zero Floating Card) */}
@@ -152,49 +217,63 @@ export function LandingPage() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-secondary)' }}>
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  color: 'var(--color-text-secondary)',
+                }}
+              >
                 Wilayah Kabupaten / Kota Aktif
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {regencies.map((reg) => (
-                  <Link
-                    key={reg.slug}
-                    to={`/r/${reg.slug}`}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 7,
-                      padding: '6px 10px',
-                      borderRadius: 'var(--radius-inner)',
-                      border: `1px solid ${reg.slug === 'kota-bandung' ? 'var(--color-accent)' : 'var(--color-border)'}`,
-                      background: reg.slug === 'kota-bandung' ? 'var(--color-accent-muted)' : 'transparent',
-                      color: 'var(--color-text-primary)',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      textDecoration: 'none',
-                    }}
-                  >
-                    <MapPin size={13} strokeWidth={1.75} />
-                    <span>{reg.name}</span>
-                    {reg.slug === 'kota-bandung' && (
+                {regencies.map((reg) => {
+                  const isPilot = reg.is_pilot || reg.slug === 'kota-bandung';
+                  return (
+                    <Link
+                      key={reg.slug}
+                      to={`/r/${reg.slug}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        padding: '6px 10px',
+                        borderRadius: 'var(--radius-inner)',
+                        border: `1px solid ${isPilot ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                        background: isPilot ? 'var(--color-accent-muted)' : 'transparent',
+                        color: 'var(--color-text-primary)',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <MapPin size={13} strokeWidth={1.75} />
+                      <span>{reg.display_name || reg.name}</span>
+                      {isPilot && (
+                        <span
+                          className="eg-mono"
+                          style={{
+                            fontSize: 10,
+                            padding: '1px 5px',
+                            borderRadius: 'var(--radius-inner)',
+                            background: 'var(--color-accent)',
+                            color: 'var(--color-on-accent)',
+                          }}
+                        >
+                          PILOT
+                        </span>
+                      )}
                       <span
                         className="eg-mono"
-                        style={{
-                          fontSize: 10,
-                          padding: '1px 5px',
-                          borderRadius: 'var(--radius-inner)',
-                          background: 'var(--color-accent)',
-                          color: 'var(--color-on-accent)',
-                        }}
+                        style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}
                       >
-                        PILOT
+                        ({reg.published_count})
                       </span>
-                    )}
-                    <span className="eg-mono" style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                      ({reg.count})
-                    </span>
-                  </Link>
-                ))}
+                    </Link>
+                  );
+                })}
               </div>
             </div>
 
@@ -219,7 +298,14 @@ export function LandingPage() {
         {/* Right Column: Proof-First Live Civic Pulse (Flat Ledger) */}
         <aside className="eg-hero-right">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <h2 style={{ fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <h2
+              style={{
+                fontSize: 14,
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+              }}
+            >
               Denyut Akuntabilitas Langsung
             </h2>
             <span
@@ -242,29 +328,43 @@ export function LandingPage() {
             <div className="eg-kpi-cell">
               <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>Laporan Aktif</div>
               <div className="eg-mono" style={{ fontSize: 20, fontWeight: 700 }}>
-                {publishedCases.length}
+                {publishedTotal}
               </div>
             </div>
             <div className="eg-kpi-cell">
               <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>SLA Overdue</div>
-              <div className="eg-mono" style={{ fontSize: 20, fontWeight: 700, color: 'var(--eg-error-ink)' }}>
-                {overdueCount}
+              <div
+                className="eg-mono"
+                style={{ fontSize: 20, fontWeight: 700, color: 'var(--eg-error-ink)' }}
+              >
+                {overdueTotal}
               </div>
             </div>
             <div className="eg-kpi-cell">
-              <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>Substantif</div>
-              <div className="eg-mono" style={{ fontSize: 20, fontWeight: 700, color: 'var(--eg-teal-ink)' }}>
-                {avgSubstantive}%
+              <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>Selesai</div>
+              <div
+                className="eg-mono"
+                style={{ fontSize: 20, fontWeight: 700, color: 'var(--eg-teal-ink)' }}
+              >
+                {resolvedTotal}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-secondary)' }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
               3 Laporan Prioritas Tertinggi
             </div>
             <div className="eg-ledger-list">
-              {publishedCases.slice(0, 3).map((item) => (
+              {topReports.slice(0, 3).map((item) => (
                 <CivicReportCard key={item.report_id} item={item} compact />
               ))}
             </div>
@@ -286,12 +386,19 @@ export function LandingPage() {
           <div>
             <h2 style={{ fontSize: 20, fontWeight: 700 }}>Feed Laporan Tervalidasi</h2>
             <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
-              Diurutkan berdasarkan skor urgensi &amp; kelengkapan bukti — metrik like disembunyikan secara permanen.
+              Diurutkan berdasarkan skor urgensi &amp; kelengkapan bukti — metrik like disembunyikan
+              secara permanen.
             </div>
           </div>
           <Link
             to="/r/kota-bandung"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, fontSize: 13 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              fontWeight: 600,
+              fontSize: 13,
+            }}
           >
             Buka Hub Kota Bandung <ArrowRight size={14} strokeWidth={1.75} />
           </Link>
@@ -343,7 +450,16 @@ export function LandingPage() {
               </button>
             );
           })}
+          {loadingReports && (
+            <span className="eg-mono" style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+              Memuat indeks laporan...
+            </span>
+          )}
         </div>
+
+        {reportsError && (
+          <div style={{ fontSize: 12.5, color: 'var(--eg-warning-ink)' }}>{reportsError}</div>
+        )}
 
         {filteredFeed.length === 0 ? (
           <div
@@ -359,7 +475,7 @@ export function LandingPage() {
           </div>
         ) : (
           <div className="eg-ledger-list">
-            {filteredFeed.slice(0, 10).map((item) => (
+            {filteredFeed.slice(0, isFiltering ? 25 : 10).map((item) => (
               <CivicReportCard key={item.report_id} item={item} />
             ))}
           </div>
@@ -375,33 +491,65 @@ export function LandingPage() {
       >
         <div className="eg-3col-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span className="eg-mono" style={{ fontSize: 12, color: 'var(--eg-teal-ink)', fontWeight: 600 }}>
+            <span
+              className="eg-mono"
+              style={{ fontSize: 12, color: 'var(--eg-teal-ink)', fontWeight: 600 }}
+            >
               01 / ANTI-NO VIRAL NO JUSTICE
             </span>
             <h3 style={{ fontSize: 15, fontWeight: 700 }}>Prioritas Berbasis Risiko</h3>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.55 }}>
-              Laporan warga dengan 2 likes tentang lubang jalan berbahaya tetap naik ke urutan teratas karena skor
-              dihitung dari urgensi keselamatan (65%) dan kelengkapan bukti (35%).
+            <p
+              style={{
+                margin: 0,
+                fontSize: 13,
+                color: 'var(--color-text-secondary)',
+                lineHeight: 1.55,
+              }}
+            >
+              Laporan warga dengan 2 likes tentang lubang jalan berbahaya tetap naik ke urutan
+              teratas karena skor dihitung dari urgensi keselamatan (65%) dan kelengkapan bukti
+              (35%).
             </p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span className="eg-mono" style={{ fontSize: 12, color: 'var(--eg-teal-ink)', fontWeight: 600 }}>
+            <span
+              className="eg-mono"
+              style={{ fontSize: 12, color: 'var(--eg-teal-ink)', fontWeight: 600 }}
+            >
               02 / ANTI-TRIAL BY SOCIAL MEDIA
             </span>
             <h3 style={{ fontSize: 15, fontWeight: 700 }}>Redaksi PII &amp; Gate Berjenjang</h3>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.55 }}>
-              Identitas pelapor dan warga disamarkan otomatis. Kasus sensitif hukum wajib melalui Verifikator
-              Independen dan dilindungi prinsip <em>Due Process of Law</em>.
+            <p
+              style={{
+                margin: 0,
+                fontSize: 13,
+                color: 'var(--color-text-secondary)',
+                lineHeight: 1.55,
+              }}
+            >
+              Identitas pelapor dan warga disamarkan otomatis. Kasus sensitif hukum wajib melalui
+              Verifikator Independen dan dilindungi prinsip <em>Due Process of Law</em>.
             </p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span className="eg-mono" style={{ fontSize: 12, color: 'var(--eg-teal-ink)', fontWeight: 600 }}>
+            <span
+              className="eg-mono"
+              style={{ fontSize: 12, color: 'var(--eg-teal-ink)', fontWeight: 600 }}
+            >
               03 / AUDIT REAKSI PEMERINTAH
             </span>
             <h3 style={{ fontSize: 15, fontWeight: 700 }}>Public SLA &amp; Proof-of-Action</h3>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.55 }}>
-              Balasan normatif/template ditandai AI sehingga timer SLA tetap berjalan hingga instansi melampirkan
-              rencana aksi nyata atau bukti penyelesaian yang dapat disanggah warga.
+            <p
+              style={{
+                margin: 0,
+                fontSize: 13,
+                color: 'var(--color-text-secondary)',
+                lineHeight: 1.55,
+              }}
+            >
+              Balasan normatif/template ditandai AI sehingga timer SLA tetap berjalan hingga
+              instansi melampirkan rencana aksi nyata atau bukti penyelesaian yang dapat disanggah
+              warga.
             </p>
           </div>
         </div>

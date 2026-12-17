@@ -1,10 +1,22 @@
+import { reactRouter } from '@react-router/dev/vite';
 import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
+
+const coreApiTarget = process.env.CORE_API_INTERNAL_URL || 'http://localhost:3000';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: process.env.VITEST ? [] : [reactRouter()],
   server: {
     port: 5173,
     host: true,
+    proxy: {
+      '/api': {
+        target: coreApiTarget,
+        changeOrigin: true,
+      },
+      '/health': {
+        target: coreApiTarget,
+        changeOrigin: true,
+      },
+    },
   },
 });

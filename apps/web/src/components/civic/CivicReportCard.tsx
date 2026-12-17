@@ -1,13 +1,13 @@
 import { Link } from 'react-router';
 import { Building2, MapPin, Scale } from 'lucide-react';
 import { formatRegencyDisplayName } from '../../lib/slugs';
-import type { PublicCaseProjection } from '../../lib/visibility';
+import type { PublicReport } from '../../types/api';
 import { CategoryPill } from './CategoryPill';
 import { PIIRedactedText } from './PIIRedactedText';
 import { PublicSLAClock } from './PublicSLAClock';
 
 interface CivicReportCardProps {
-  item: PublicCaseProjection;
+  item: PublicReport;
   compact?: boolean;
 }
 
@@ -17,18 +17,22 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
   const isHighPriority = item.priority_score >= 0.78;
   const isSensitive = item.sensitivity_tier === 'sensitive_legal';
 
-  const leftEdgeColor = isOverdue || isHighPriority
-    ? 'var(--color-error)'
-    : isNormative
-      ? 'var(--color-warning)'
-      : isSensitive
-        ? 'var(--color-info)'
-        : 'transparent';
+  const leftEdgeColor =
+    isOverdue || isHighPriority
+      ? 'var(--color-error)'
+      : isNormative
+        ? 'var(--color-warning)'
+        : isSensitive
+          ? 'var(--color-info)'
+          : 'transparent';
 
-  const regencyLabel = formatRegencyDisplayName(item.location.regency, item.location.type);
+  const regencyLabel =
+    item.location.regency_display ||
+    formatRegencyDisplayName(item.location.regency, item.location.type);
+  const primaryCategory = item.categories[0] || 'Lainnya';
   const headline = item.location.jalan
-    ? `${item.category[0]} — ${item.location.jalan}, ${item.location.kecamatan || regencyLabel || item.location.provinsi}`
-    : `${item.category[0]} — ${item.location.kecamatan || regencyLabel || item.location.provinsi}`;
+    ? `${primaryCategory} — ${item.location.jalan}, ${item.location.kecamatan || regencyLabel || item.location.provinsi}`
+    : `${primaryCategory} — ${item.location.kecamatan || regencyLabel || item.location.provinsi}`;
 
   const insetAccent = leftEdgeColor !== 'transparent' ? `inset 3px 0 0 ${leftEdgeColor}` : undefined;
 
@@ -54,9 +58,16 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
             }}
           >
             {item.priority_score.toFixed(2)}{' '}
-            <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--color-text-muted)' }}>prioritas</span>
+            <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--color-text-muted)' }}>
+              prioritas
+            </span>
           </span>
-          <PublicSLAClock status={item.sla_status} deadlineIso={item.sla_deadline_at} compact hideStatusText />
+          <PublicSLAClock
+            status={item.sla_status}
+            deadlineIso={item.sla_deadline_at}
+            compact
+            hideStatusText
+          />
         </div>
 
         <Link
@@ -102,7 +113,12 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
           <span style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>prioritas</span>
         </div>
 
-        <PublicSLAClock status={item.sla_status} deadlineIso={item.sla_deadline_at} compact hideStatusText />
+        <PublicSLAClock
+          status={item.sla_status}
+          deadlineIso={item.sla_deadline_at}
+          compact
+          hideStatusText
+        />
 
         <div className="eg-mono" style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
           {item.official_responses.length} tanggapan
@@ -156,7 +172,7 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-            {item.category.slice(0, 3).map((cat) => (
+            {item.categories.slice(0, 3).map((cat) => (
               <CategoryPill key={cat} category={cat} />
             ))}
           </div>
@@ -173,7 +189,9 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <MapPin size={12} strokeWidth={1.75} />
-              {[item.location.kecamatan, regencyLabel || item.location.provinsi].filter(Boolean).join(', ') || 'Wilayah Pilot'}
+              {[item.location.kecamatan, regencyLabel || item.location.provinsi]
+                .filter(Boolean)
+                .join(', ') || 'Wilayah Pilot'}
             </span>
             {item.authorities[0] && (
               <span
@@ -192,7 +210,7 @@ export function CivicReportCard({ item, compact = false }: CivicReportCardProps)
                 {item.authorities[0].name}
               </span>
             )}
-            <span className="eg-mono">{item.date || '—'}</span>
+            <span className="eg-mono">{item.incident_date || '—'}</span>
           </div>
         </div>
       </div>

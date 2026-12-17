@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router';
 import { Button } from '@astryxdesign/core/Button';
 import { Shield } from 'lucide-react';
-import type { SlaStatus } from '../../types/core';
+import type { SlaStatus } from '../../types/api';
 
 interface ModeratedEvidenceBarProps {
   reportId: string;
@@ -71,8 +71,8 @@ export function ModeratedEvidenceBar({ reportId, slaStatus }: ModeratedEvidenceB
       >
         <Shield size={13} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 2 }} />
         <span>
-          Komentar bebas dinonaktifkan untuk mencegah <em>trial by social media</em>. Seluruh bukti baru melalui
-          validasi AI &amp; redaksi PII.
+          Komentar bebas dinonaktifkan untuk mencegah <em>trial by social media</em>. Seluruh bukti
+          baru melalui validasi AI &amp; redaksi PII.
         </span>
       </div>
     </div>

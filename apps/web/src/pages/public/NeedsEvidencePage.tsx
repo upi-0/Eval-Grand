@@ -1,23 +1,18 @@
-import { useMemo } from 'react';
 import { Link, useParams } from 'react-router';
 import { NeedsEvidenceClusterCard } from '../../components/civic/NeedsEvidenceClusterCard';
 import { formatRegencyFromSlug } from '../../lib/slugs';
-import { projectPublicCase } from '../../lib/visibility';
-import { useCore } from '../../store/coreStore';
+import type { PublicReport } from '../../types/api';
 
-export function NeedsEvidencePage() {
+export interface NeedsEvidencePageProps {
+  initialItems?: PublicReport[];
+  error?: string | null;
+}
+
+export function NeedsEvidencePage({
+  initialItems = [],
+  error = null,
+}: NeedsEvidencePageProps) {
   const { regency } = useParams();
-  const { state } = useCore();
-
-  const items = useMemo(() => {
-    return state.cases
-      .filter((c) => {
-        if (c.payload.validations.second.publishing_decision !== 'needs_more_evidence') return false;
-        if (regency && c.regency_slug !== regency) return false;
-        return true;
-      })
-      .map(projectPublicCase);
-  }, [state.cases, regency]);
 
   return (
     <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -25,23 +20,48 @@ export function NeedsEvidencePage() {
         <Link to="/">Beranda</Link>
         {regency && (
           <>
-            {' '}<span>›</span> <Link to={`/r/${regency}`}>{formatRegencyFromSlug(regency)}</Link>
+            {' '}
+            <span>›</span> <Link to={`/r/${regency}`}>{formatRegencyFromSlug(regency)}</Link>
           </>
         )}{' '}
         <span>›</span> <strong>Butuh Bukti Tambahan</strong>
       </nav>
 
+      {error && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-element)',
+            background: 'var(--eg-warning-tint)',
+            border: '1px solid var(--eg-warning-border)',
+            color: 'var(--eg-warning-ink)',
+            fontSize: 13,
+          }}
+        >
+          Gagal memuat antrean butuh bukti: {error}
+        </div>
+      )}
+
       <div>
         <h1 style={{ fontSize: 24, fontWeight: 800 }}>
           Antrean Anonim &ldquo;Butuh Bukti Tambahan&rdquo;
         </h1>
-        <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--color-text-secondary)', maxWidth: '72ch' }}>
-          Laporan di bawah ini ditahan oleh Tiered Confidence Gate karena informasi lokasi, tanggal, atau bukti
-          pendukung belum mencukupi untuk diterbitkan sebagai thread resmi. Bantu lengkapi fakta lapangan secara anonim.
+        <p
+          style={{
+            margin: '6px 0 0',
+            fontSize: 13.5,
+            color: 'var(--color-text-secondary)',
+            maxWidth: '72ch',
+          }}
+        >
+          Laporan di bawah ini ditahan oleh Tiered Confidence Gate karena informasi lokasi, tanggal,
+          atau bukti pendukung belum mencukupi untuk diterbitkan sebagai thread resmi. Bantu
+          lengkapi fakta lapangan secara anonim.
         </p>
       </div>
 
-      {items.length === 0 ? (
+      {initialItems.length === 0 ? (
         <div
           style={{
             padding: '28px 0',
@@ -55,7 +75,7 @@ export function NeedsEvidencePage() {
         </div>
       ) : (
         <div className="eg-ledger-list">
-          {items.map((item) => (
+          {initialItems.map((item) => (
             <NeedsEvidenceClusterCard key={item.report_id} item={item} />
           ))}
         </div>

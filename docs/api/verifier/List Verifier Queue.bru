@@ -24,5 +24,6 @@ docs {
 
   ## Responses
   - `200 OK`: `{ "items": [ ... ], "total": 5 }`
+    - Each item includes raw report fields plus additive `location` (`{ provinsi, regency, regency_display, regency_slug, type, kecamatan, jalan }`), `categories` (`string[]`), and `authorities`.
   - `401 Unauthorized` / `403 Forbidden`.
 }

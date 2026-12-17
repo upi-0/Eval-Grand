@@ -134,25 +134,25 @@ def process_second_validate(
         elif isinstance(raw_body, dict):
             raw_dict = dict(raw_body)
         else:
-            logger.warning("[second_validate] Skipping unsupported payload type: %s", type(raw_body).__name__)
+            logger.warning("Skipping unsupported payload type: %s", type(raw_body).__name__)
             return SecondValidateOutcome(ack=True, skipped_reason="malformed_json")
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        logger.warning("[second_validate] Skipping malformed JSON payload: %s", exc)
+        logger.warning("Skipping malformed JSON payload: %s", exc)
         return SecondValidateOutcome(ack=True, skipped_reason="malformed_json")
 
     if not isinstance(raw_dict, dict):
-        logger.warning("[second_validate] Skipping non-object JSON payload: %s", type(raw_dict).__name__)
+        logger.warning("Skipping non-object JSON payload: %s", type(raw_dict).__name__)
         return SecondValidateOutcome(ack=True, skipped_reason="malformed_json")
 
     try:
         post = PostPayload.model_validate(raw_dict)
     except ValidationError as exc:
-        logger.warning("[second_validate] Skipping invalid PostPayload: %s", exc)
+        logger.warning("Skipping invalid PostPayload: %s", exc)
         return SecondValidateOutcome(ack=True, skipped_reason="invalid_payload")
 
     url = (post.url or "").strip()
     if not url:
-        logger.warning("[second_validate] Skipping post with missing/empty url")
+        logger.warning("Skipping post with missing/empty url")
         return SecondValidateOutcome(ack=True, skipped_reason="missing_url")
 
     post.url = url
@@ -162,7 +162,7 @@ def process_second_validate(
     existing = repo.get_by_url(url)
     if existing is not None and existing.stage == "second_validate":
         logger.info(
-            "[second_validate] Skipping already-validated 2B post url=%s (status=%s)",
+            "Skipping already-validated 2B post url=%s (status=%s)",
             url,
             existing.status,
         )
@@ -174,7 +174,7 @@ def process_second_validate(
     try:
         harness_out = osint_harness.extract(post)
     except AgyHarnessError as exc:
-        logger.error("[second_validate] OSINT harness failed for %s: %s", url, exc)
+        logger.error("OSINT harness failed for %s: %s", url, exc)
         return SecondValidateOutcome(ack=False, requeue=True)
 
     extraction = harness_out.extraction
@@ -196,7 +196,7 @@ def process_second_validate(
         )
     except DecisionAPIError as exc:
         logger.error(
-            "[second_validate] Decision API error for %s (transient=%s): %s",
+            "Decision API error for %s (transient=%s): %s",
             url,
             exc.transient,
             exc,
@@ -297,7 +297,7 @@ def callback(
             body=json.dumps(outcome.forwarded_payload),
         )
         logger.info(
-            "[second_validate] Published CoreReportPayload for url=%s decision=%s to %s/%s",
+            "Published CoreReportPayload for url=%s decision=%s to %s/%s",
             outcome.result.post_url if outcome.result else "unknown",
             outcome.result.publishing_decision if outcome.result else "unknown",
             config.rabbitmq.core_exchange,

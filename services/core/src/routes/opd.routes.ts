@@ -3,8 +3,13 @@ import { Hono, type Context } from 'hono';
 import { env } from '../config/env.js';
 import { db } from '../db/client.js';
 import {
+  authorities,
+  kecamatans,
   officialResponses,
+  provinces,
+  regencies,
   reportAuthorities,
+  reportCategories,
   reportFrames,
   reports,
   slaEscalations,
@@ -12,6 +17,7 @@ import {
 } from '../db/schema/index.js';
 import { resolveBobUrl, saveUploadedFile } from '../lib/media.js';
 import { OpdResponseRequestSchema } from '../lib/schemas.js';
+import { formatRegencyDisplayName } from '../lib/slugs.js';
 import { authMiddleware, requireRole, type AppEnv } from '../middleware/auth.js';
 import { submitOpdResponse } from '../services/responseAudit.service.js';
 
@@ -85,9 +91,15 @@ export const opdRoutes = new Hono<AppEnv>()
         report: reports,
         responsibilityScore: reportAuthorities.responsibilityScore,
         llmConfidence: reportAuthorities.llmConfidence,
+        regencySlug: regencies.slug,
+        regencyName: regencies.name,
+        regencyType: regencies.regencyType,
+        kecamatanName: kecamatans.name,
       })
       .from(reportAuthorities)
       .innerJoin(reports, eq(reports.id, reportAuthorities.reportId))
+      .leftJoin(regencies, eq(regencies.id, reports.regencyId))
+      .leftJoin(kecamatans, eq(kecamatans.id, reports.kecamatanId))
       .where(
         and(
           eq(reportAuthorities.authorityId, authorityId),
@@ -96,20 +108,44 @@ export const opdRoutes = new Hono<AppEnv>()
       )
       .orderBy(desc(reports.priorityScore), asc(reports.slaDeadlineAt));
 
+    const reportIds = rows.map((r) => r.report.id);
+    const catRows =
+      reportIds.length > 0
+        ? await db
+            .select()
+            .from(reportCategories)
+            .where(inArray(reportCategories.reportId, reportIds))
+        : [];
+
     return c.json({
-      items: rows.map((r) => ({
-        id: r.report.id,
-        public_id: r.report.publicId,
-        context: r.report.context,
-        jalan: r.report.jalan,
-        sensitivity_tier: r.report.sensitivityTier,
-        priority_score: Number(r.report.priorityScore),
-        sla_status: r.report.slaStatus,
-        sla_deadline_at: r.report.slaDeadlineAt?.toISOString() ?? null,
-        responsibility_score: r.responsibilityScore,
-        llm_confidence: r.llmConfidence,
-        created_at: r.report.createdAt.toISOString(),
-      })),
+      items: rows.map((r) => {
+        const cats = catRows
+          .filter((cat) => cat.reportId === r.report.id)
+          .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
+          .map((cat) => cat.category);
+
+        return {
+          id: r.report.id,
+          public_id: r.report.publicId,
+          context: r.report.context,
+          jalan: r.report.jalan,
+          regency_display:
+            r.regencyName && r.regencyType
+              ? formatRegencyDisplayName(r.regencyName, r.regencyType)
+              : '',
+          regency_slug: r.regencySlug ?? null,
+          kecamatan: r.kecamatanName ?? '',
+          categories: cats,
+          sla_hours_limit: r.report.slaHoursLimit,
+          sensitivity_tier: r.report.sensitivityTier,
+          priority_score: Number(r.report.priorityScore),
+          sla_status: r.report.slaStatus,
+          sla_deadline_at: r.report.slaDeadlineAt?.toISOString() ?? null,
+          responsibility_score: r.responsibilityScore,
+          llm_confidence: r.llmConfidence,
+          created_at: r.report.createdAt.toISOString(),
+        };
+      }),
     });
   })
   .get('/cases/:id', async (c) => {
@@ -122,9 +158,17 @@ export const opdRoutes = new Hono<AppEnv>()
         report: reports,
         responsibilityScore: reportAuthorities.responsibilityScore,
         llmConfidence: reportAuthorities.llmConfidence,
+        provinceName: provinces.name,
+        regencySlug: regencies.slug,
+        regencyName: regencies.name,
+        regencyType: regencies.regencyType,
+        kecamatanName: kecamatans.name,
       })
       .from(reportAuthorities)
       .innerJoin(reports, eq(reports.id, reportAuthorities.reportId))
+      .leftJoin(provinces, eq(provinces.id, reports.provinceId))
+      .leftJoin(regencies, eq(regencies.id, reports.regencyId))
+      .leftJoin(kecamatans, eq(kecamatans.id, reports.kecamatanId))
       .where(
         and(
           eq(reportAuthorities.authorityId, authorityId),
@@ -143,17 +187,39 @@ export const opdRoutes = new Hono<AppEnv>()
     }
 
     // OPD dossier includes ocr_context, NEVER report_raw_intakes
-    const frames = await db
-      .select()
-      .from(reportFrames)
-      .where(eq(reportFrames.reportId, row.report.id))
-      .orderBy(asc(reportFrames.frameOrder));
+    const [frames, responses, catRows, authRows] = await Promise.all([
+      db
+        .select()
+        .from(reportFrames)
+        .where(eq(reportFrames.reportId, row.report.id))
+        .orderBy(asc(reportFrames.frameOrder)),
+      db
+        .select()
+        .from(officialResponses)
+        .where(eq(officialResponses.reportId, row.report.id))
+        .orderBy(asc(officialResponses.createdAt)),
+      db
+        .select()
+        .from(reportCategories)
+        .where(eq(reportCategories.reportId, row.report.id)),
+      db
+        .select({
+          authorityId: authorities.id,
+          slug: authorities.slug,
+          name: authorities.name,
+          authorityType: authorities.authorityType,
+          responsibilityScore: reportAuthorities.responsibilityScore,
+          osintDetectedResponse: reportAuthorities.osintDetectedResponse,
+          osintResponseSources: reportAuthorities.osintResponseSources,
+        })
+        .from(reportAuthorities)
+        .innerJoin(authorities, eq(authorities.id, reportAuthorities.authorityId))
+        .where(eq(reportAuthorities.reportId, row.report.id)),
+    ]);
 
-    const responses = await db
-      .select()
-      .from(officialResponses)
-      .where(eq(officialResponses.reportId, row.report.id))
-      .orderBy(asc(officialResponses.createdAt));
+    const cats = catRows
+      .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
+      .map((cat) => cat.category);
 
     return c.json({
       case: {
@@ -161,6 +227,29 @@ export const opdRoutes = new Hono<AppEnv>()
         public_id: row.report.publicId,
         context: row.report.context,
         jalan: row.report.jalan,
+        location: {
+          provinsi: row.provinceName ?? '',
+          regency: row.regencyName ?? '',
+          regency_display:
+            row.regencyName && row.regencyType
+              ? formatRegencyDisplayName(row.regencyName, row.regencyType)
+              : '',
+          regency_slug: row.regencySlug ?? null,
+          type: row.regencyType ?? null,
+          kecamatan: row.kecamatanName ?? '',
+          jalan: row.report.jalan,
+        },
+        categories: cats,
+        sla_hours_limit: row.report.slaHoursLimit,
+        authorities: authRows.map((a) => ({
+          id: a.authorityId,
+          slug: a.slug,
+          name: a.name,
+          authority_type: a.authorityType,
+          responsibility_score: a.responsibilityScore,
+          osint_detected_response: a.osintDetectedResponse,
+          osint_response_sources: a.osintResponseSources,
+        })),
         incident_date: row.report.incidentDate,
         sensitivity_tier: row.report.sensitivityTier,
         priority_score: Number(row.report.priorityScore),
@@ -178,7 +267,13 @@ export const opdRoutes = new Hono<AppEnv>()
           }),
           ocr_context: f.ocrContext,
         })),
-        official_responses: responses,
+        official_responses: responses.map((resp) => ({
+          ...resp,
+          proof_of_action_media_url: resolveBobUrl(resp.proofOfActionMediaBob, {
+            hfRepo: env.HF_REPO,
+            apiBaseUrl: env.CORE_API_BASE_URL,
+          }),
+        })),
       },
     });
   })

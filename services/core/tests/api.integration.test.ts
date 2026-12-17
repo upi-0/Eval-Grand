@@ -351,4 +351,179 @@ describe.skipIf(!dbAvailable)('services/core live PostgreSQL integration', () =>
     );
     expect(delRes.status).toBe(200);
   });
+
+  it('returns backward-compatible additive enrichments on public, opd, and verifier routes', async () => {
+    // 1. Public: GET /api/v1/reports?authority=...
+    const byAuthRes = await app.request(
+      '/api/v1/reports?authority=bpbd-kota-bandung',
+    );
+    expect(byAuthRes.status).toBe(200);
+    const byAuthBody = (await byAuthRes.json()) as {
+      items: Array<{ public_id: string }>;
+      total: number;
+    };
+    expect(byAuthBody.items.some((r) => r.public_id === publicId)).toBe(true);
+
+    const unknownAuthRes = await app.request(
+      '/api/v1/reports?authority=nonexistent-authority-slug',
+    );
+    expect(unknownAuthRes.status).toBe(200);
+    const unknownAuthBody = (await unknownAuthRes.json()) as {
+      items: unknown[];
+      total: number;
+    };
+    expect(unknownAuthBody.items).toEqual([]);
+    expect(unknownAuthBody.total).toBe(0);
+
+    // 2. Public: GET /api/v1/audit-log additive fields
+    const pubAuditRes = await app.request('/api/v1/audit-log?limit=50');
+    expect(pubAuditRes.status).toBe(200);
+    const pubAuditBody = (await pubAuditRes.json()) as {
+      items: Array<Record<string, unknown>>;
+    };
+    const reportAudit = pubAuditBody.items.find(
+      (i) => i.report_id === reportId,
+    );
+    expect(reportAudit).toBeDefined();
+    expect(reportAudit?.report_public_id).toBe(publicId);
+    expect(reportAudit?.regency_slug).toBe('kota-bandung');
+    expect(reportAudit?.regency_name).toBe('Kota Bandung');
+
+    // 3. OPD: GET /api/v1/opd/cases & GET /api/v1/opd/cases/:id
+    const opdLoginRes = await app.request('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: opdEmail,
+        password: 'OpdPassword123!',
+      }),
+    });
+    expect(opdLoginRes.status).toBe(200);
+    const { token: opdToken } = (await opdLoginRes.json()) as { token: string };
+
+    const opdCasesRes = await app.request('/api/v1/opd/cases', {
+      headers: { Authorization: `Bearer ${opdToken}` },
+    });
+    expect(opdCasesRes.status).toBe(200);
+    const opdCasesBody = (await opdCasesRes.json()) as {
+      items: Array<Record<string, unknown>>;
+    };
+    const opdRow = opdCasesBody.items.find((c) => c.public_id === publicId);
+    expect(opdRow).toBeDefined();
+    expect(opdRow?.regency_display).toBe('Kota Bandung');
+    expect(opdRow?.regency_slug).toBe('kota-bandung');
+    expect(opdRow?.kecamatan).toBe('Cinambo');
+    expect(opdRow?.categories).toEqual(['Bencana Alam', 'Banjir']);
+    expect(typeof opdRow?.sla_hours_limit).toBe('number');
+
+    const opdDetailRes = await app.request(`/api/v1/opd/cases/${publicId}`, {
+      headers: { Authorization: `Bearer ${opdToken}` },
+    });
+    expect(opdDetailRes.status).toBe(200);
+    const opdDetailBody = (await opdDetailRes.json()) as {
+      case: {
+        location: Record<string, unknown>;
+        categories: string[];
+        sla_hours_limit: number;
+        authorities: Array<Record<string, unknown>>;
+        official_responses: Array<Record<string, unknown>>;
+      };
+    };
+    expect(opdDetailBody.case.location).toMatchObject({
+      provinsi: 'Jawa Barat',
+      regency: 'Bandung',
+      regency_display: 'Kota Bandung',
+      regency_slug: 'kota-bandung',
+      type: 'KOTA',
+      kecamatan: 'Cinambo',
+      jalan: 'Jalan Rumah Sakit',
+    });
+    expect(opdDetailBody.case.categories).toEqual(['Bencana Alam', 'Banjir']);
+    expect(typeof opdDetailBody.case.sla_hours_limit).toBe('number');
+    expect(opdDetailBody.case.authorities.length).toBeGreaterThanOrEqual(1);
+    expect(opdDetailBody.case.official_responses.length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(opdDetailBody.case.official_responses[0]).toHaveProperty(
+      'proof_of_action_media_url',
+    );
+
+    // 4. Verifier: queue/:id, contributions, audit-log
+    const verLoginRes = await app.request('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: env.CORE_VERIFIER_EMAIL,
+        password: env.CORE_VERIFIER_PASSWORD,
+      }),
+    });
+    expect(verLoginRes.status).toBe(200);
+    const { token: verToken } = (await verLoginRes.json()) as { token: string };
+
+    const verDetailRes = await app.request(`/api/v1/verifier/queue/${publicId}`, {
+      headers: { Authorization: `Bearer ${verToken}` },
+    });
+    expect(verDetailRes.status).toBe(200);
+    const verDetailBody = (await verDetailRes.json()) as {
+      report: {
+        location: Record<string, unknown>;
+        categories: string[];
+        authorities: Array<Record<string, unknown>>;
+      };
+    };
+    expect(verDetailBody.report.location).toMatchObject({
+      provinsi: 'Jawa Barat',
+      regency: 'Bandung',
+      regency_display: 'Kota Bandung',
+      regency_slug: 'kota-bandung',
+      type: 'KOTA',
+      kecamatan: 'Cinambo',
+      jalan: 'Jalan Rumah Sakit',
+    });
+    expect(verDetailBody.report.categories).toEqual(['Bencana Alam', 'Banjir']);
+    expect(verDetailBody.report.authorities.length).toBeGreaterThanOrEqual(1);
+
+    // Submit a pending evidence contribution to check verifier/contributions
+    const contribCreateRes = await app.request(
+      `/api/v1/reports/${publicId}/evidence`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          note: 'Bukti foto tambahan kondisi jalan masih tergenang.',
+          attachment_bob: 'uploads/contributions/test-photo.jpg',
+        }),
+      },
+    );
+    expect(contribCreateRes.status).toBe(201);
+
+    const verContribRes = await app.request('/api/v1/verifier/contributions', {
+      headers: { Authorization: `Bearer ${verToken}` },
+    });
+    expect(verContribRes.status).toBe(200);
+    const verContribBody = (await verContribRes.json()) as {
+      items: Array<Record<string, unknown>>;
+    };
+    const foundContrib = verContribBody.items.find(
+      (c) => c.reportId === reportId,
+    );
+    expect(foundContrib).toBeDefined();
+    expect(foundContrib?.report_public_id).toBe(publicId);
+    expect(typeof foundContrib?.attachment_url).toBe('string');
+
+    const verAuditRes = await app.request('/api/v1/verifier/audit-log?limit=50', {
+      headers: { Authorization: `Bearer ${verToken}` },
+    });
+    expect(verAuditRes.status).toBe(200);
+    const verAuditBody = (await verAuditRes.json()) as {
+      items: Array<Record<string, unknown>>;
+    };
+    const verReportAudit = verAuditBody.items.find(
+      (i) => i.reportId === reportId,
+    );
+    expect(verReportAudit).toBeDefined();
+    expect(verReportAudit?.report_public_id).toBe(publicId);
+    expect(verReportAudit?.regency_slug).toBe('kota-bandung');
+    expect(verReportAudit?.regency_name).toBe('Kota Bandung');
+  });
 });

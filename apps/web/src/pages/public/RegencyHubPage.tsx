@@ -1,78 +1,145 @@
 import React, { useMemo } from 'react';
 import { Link, NavLink, useParams, useSearchParams } from 'react-router';
 import { CivicReportCard } from '../../components/civic/CivicReportCard';
-import { formatRegencyDisplayName, formatRegencyFromSlug } from '../../lib/slugs';
-import { projectPublicCase } from '../../lib/visibility';
-import { useCore } from '../../store/coreStore';
+import {
+  formatRegencyDisplayName,
+  formatRegencyFromSlug,
+  normalizeKecamatanSlug,
+} from '../../lib/slugs';
+import type {
+  KecamatanListItem,
+  PublicReport,
+  RegencyDetailResponse,
+} from '../../types/api';
 
-export function RegencyHubPage() {
+export interface RegencyHubPageProps {
+  regencyDetail?: RegencyDetailResponse | null;
+  kecamatans?: KecamatanListItem[];
+  reports?: PublicReport[];
+  needsEvidenceCount?: number;
+  notFound?: boolean;
+  error?: string | null;
+}
+
+export function RegencyHubPage({
+  regencyDetail = null,
+  kecamatans: initialKecamatans = [],
+  reports = [],
+  needsEvidenceCount = 0,
+  notFound = false,
+  error = null,
+}: RegencyHubPageProps) {
   const { regency = 'kota-bandung' } = useParams();
-  const { state } = useCore();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const statusFilter = searchParams.get('status') || '';
   const sortMode = searchParams.get('sort') || 'priority';
 
-  const regencyCases = useMemo(() => {
-    return state.cases
-      .filter(
-        (c) =>
-          c.regency_slug === regency &&
-          c.payload.validations.second.publishing_decision === 'auto_publish',
-      )
-      .map(projectPublicCase);
-  }, [state.cases, regency]);
-
-  const firstLoc = regencyCases[0]?.location;
+  const firstLoc = reports[0]?.location;
   const regencyDisplayName =
+    regencyDetail?.regency.display_name ||
+    firstLoc?.regency_display ||
     formatRegencyDisplayName(firstLoc?.regency, firstLoc?.type) ||
     formatRegencyFromSlug(regency);
   const provinceMeta = firstLoc?.provinsi || '';
-  const regencyTypeMeta = firstLoc?.type || (regency.startsWith('kabupaten-') ? 'KABUPATEN' : regency.startsWith('kota-') ? 'KOTA' : null);
-
-  const needsEvidenceCount = useMemo(
-    () =>
-      state.cases.filter(
-        (c) =>
-          c.regency_slug === regency &&
-          c.payload.validations.second.publishing_decision === 'needs_more_evidence',
-      ).length,
-    [state.cases, regency],
-  );
+  const regencyTypeMeta =
+    regencyDetail?.regency.regency_type ||
+    firstLoc?.type ||
+    (regency.startsWith('kabupaten-')
+      ? 'KABUPATEN'
+      : regency.startsWith('kota-')
+        ? 'KOTA'
+        : null);
 
   const kecamatans = useMemo(() => {
-    const map = new Map<string, { slug: string; name: string; count: number; overdue: number }>();
-    for (const c of regencyCases) {
-      const name = c.location.kecamatan || 'Umum';
-      if (!map.has(c.kecamatan_slug)) {
-        map.set(c.kecamatan_slug, { slug: c.kecamatan_slug, name, count: 0, overdue: 0 });
+    const overdueByKec = new Map<string, number>();
+    for (const c of reports) {
+      const kecSlug = c.location.kecamatan_slug || normalizeKecamatanSlug(c.location.kecamatan);
+      if (c.sla_status === 'overdue' || c.sla_status === 'disputed') {
+        overdueByKec.set(kecSlug, (overdueByKec.get(kecSlug) ?? 0) + 1);
       }
-      const entry = map.get(c.kecamatan_slug)!;
+    }
+
+    if (initialKecamatans.length > 0) {
+      return [...initialKecamatans]
+        .map((k) => ({
+          slug: k.slug,
+          name: k.name,
+          count: k.publishedCount,
+          overdue: overdueByKec.get(k.slug) ?? 0,
+        }))
+        .sort((a, b) => b.count - a.count);
+    }
+
+    const map = new Map<string, { slug: string; name: string; count: number; overdue: number }>();
+    for (const c of reports) {
+      const name = c.location.kecamatan || 'Umum';
+      const slug = c.location.kecamatan_slug || normalizeKecamatanSlug(name);
+      if (!map.has(slug)) {
+        map.set(slug, { slug, name, count: 0, overdue: 0 });
+      }
+      const entry = map.get(slug)!;
       entry.count += 1;
       if (c.sla_status === 'overdue' || c.sla_status === 'disputed') entry.overdue += 1;
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
-  }, [regencyCases]);
+  }, [initialKecamatans, reports]);
 
   const filtered = useMemo(() => {
-    const list = regencyCases.filter((c) => {
+    const list = reports.filter((c) => {
       if (statusFilter && c.sla_status !== statusFilter) return false;
       return true;
     });
     if (sortMode === 'sla_due') {
-      return [...list].sort(
-        (a, b) => new Date(a.sla_deadline_at).getTime() - new Date(b.sla_deadline_at).getTime(),
-      );
+      return [...list].sort((a, b) => {
+        const aTime = a.sla_deadline_at ? new Date(a.sla_deadline_at).getTime() : Number.MAX_SAFE_INTEGER;
+        const bTime = b.sla_deadline_at ? new Date(b.sla_deadline_at).getTime() : Number.MAX_SAFE_INTEGER;
+        return aTime - bTime;
+      });
     }
     if (sortMode === 'newest') {
-      return [...list].sort((a, b) => b.date.localeCompare(a.date));
+      return [...list].sort((a, b) =>
+        (b.incident_date || b.created_at).localeCompare(a.incident_date || a.created_at),
+      );
     }
     return [...list].sort((a, b) => b.priority_score - a.priority_score);
-  }, [regencyCases, statusFilter, sortMode]);
+  }, [reports, statusFilter, sortMode]);
 
-  const overdueCount = regencyCases.filter((c) => c.sla_status === 'overdue' || c.sla_status === 'disputed').length;
-  const resolvedCount = regencyCases.filter((c) => c.sla_status === 'resolved').length;
-  const normativeCount = regencyCases.filter((c) => c.sla_status === 'normative').length;
+  const overdueCount = reports.filter(
+    (c) => c.sla_status === 'overdue' || c.sla_status === 'disputed',
+  ).length;
+  const resolvedCount = reports.filter((c) => c.sla_status === 'resolved').length;
+  const normativeCount = reports.filter((c) => c.sla_status === 'normative').length;
+
+  if (notFound) {
+    return (
+      <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
+          <Link to="/">Beranda</Link> <span>›</span> <strong>{formatRegencyFromSlug(regency)}</strong>
+        </nav>
+        <div
+          style={{
+            padding: '28px 0',
+            borderTop: '1px solid var(--color-border)',
+            borderBottom: '1px solid var(--color-border)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <h1 style={{ fontSize: 22, fontWeight: 700 }}>Wilayah Tidak Ditemukan</h1>
+          <p style={{ margin: 0, color: 'var(--color-text-secondary)' }}>
+            Wilayah <code>{regency}</code> belum terdaftar dalam cakupan Eval Grand.
+          </p>
+          <div>
+            <Link to="/" style={{ fontWeight: 600, fontSize: 13.5 }}>
+              Kembali ke Beranda
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="eg-container" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -80,6 +147,22 @@ export function RegencyHubPage() {
       <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
         <Link to="/">Beranda</Link> <span>›</span> <strong>{regencyDisplayName}</strong>
       </nav>
+
+      {error && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-element)',
+            background: 'var(--eg-warning-tint)',
+            border: '1px solid var(--eg-warning-border)',
+            color: 'var(--eg-warning-ink)',
+            fontSize: 13,
+          }}
+        >
+          Sebagian data wilayah gagal dimuat: {error}
+        </div>
+      )}
 
       {/* Header & Flush Hairline KPI Strip */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -109,39 +192,65 @@ export function RegencyHubPage() {
           </div>
           <h1 style={{ fontSize: 26, fontWeight: 800 }}>Hub Akuntabilitas {regencyDisplayName}</h1>
           <div style={{ fontSize: 13.5, color: 'var(--color-text-secondary)', marginTop: 4 }}>
-            Pantauan tervalidasi tingkat kabupaten/kota berdasarkan prioritas risiko dan kepatuhan SLA instansi.
+            Pantauan tervalidasi tingkat kabupaten/kota berdasarkan prioritas risiko dan kepatuhan
+            SLA instansi.
           </div>
         </div>
 
         <div className="eg-kpi-strip">
           <div className="eg-kpi-cell">
             <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Laporan Terbit</div>
-            <div className="eg-mono" style={{ fontSize: 22, fontWeight: 700 }}>{regencyCases.length}</div>
+            <div className="eg-mono" style={{ fontSize: 22, fontWeight: 700 }}>
+              {reports.length}
+            </div>
           </div>
           <div className="eg-kpi-cell">
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Overdue / Disanggah</div>
-            <div className="eg-mono" style={{ fontSize: 22, fontWeight: 700, color: 'var(--eg-error-ink)' }}>
+            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+              Overdue / Disanggah
+            </div>
+            <div
+              className="eg-mono"
+              style={{ fontSize: 22, fontWeight: 700, color: 'var(--eg-error-ink)' }}
+            >
               {overdueCount}
             </div>
           </div>
           <div className="eg-kpi-cell">
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Flag Respon Normatif</div>
-            <div className="eg-mono" style={{ fontSize: 22, fontWeight: 700, color: 'var(--eg-warning-ink)' }}>
+            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+              Flag Respon Normatif
+            </div>
+            <div
+              className="eg-mono"
+              style={{ fontSize: 22, fontWeight: 700, color: 'var(--eg-warning-ink)' }}
+            >
               {normativeCount}
             </div>
           </div>
           <div className="eg-kpi-cell">
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Selesai Terverifikasi</div>
-            <div className="eg-mono" style={{ fontSize: 22, fontWeight: 700, color: 'var(--eg-success-ink)' }}>
+            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+              Selesai Terverifikasi
+            </div>
+            <div
+              className="eg-mono"
+              style={{ fontSize: 22, fontWeight: 700, color: 'var(--eg-success-ink)' }}
+            >
               {resolvedCount}
             </div>
           </div>
         </div>
 
         {/* Regency-Scoped Sub-Nav Tabs */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: '1px solid var(--color-border)', paddingBottom: 8 }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: 6,
+            flexWrap: 'wrap',
+            borderBottom: '1px solid var(--color-border)',
+            paddingBottom: 8,
+          }}
+        >
           <NavLink to={`/r/${regency}`} end style={tabStyle}>
-            Laporan Prioritas ({regencyCases.length})
+            Laporan Prioritas ({reports.length})
           </NavLink>
           <NavLink to={`/r/${regency}/needs-evidence`} style={tabStyle}>
             Butuh Bukti ({needsEvidenceCount})
@@ -166,7 +275,15 @@ export function RegencyHubPage() {
             gap: 10,
           }}
         >
-          <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-secondary)' }}>
+          <div
+            style={{
+              fontSize: 11.5,
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              color: 'var(--color-text-secondary)',
+            }}
+          >
             Direktori Kecamatan ({kecamatans.length})
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -195,7 +312,12 @@ export function RegencyHubPage() {
                 {k.overdue > 0 && (
                   <span
                     title={`${k.overdue} laporan overdue`}
-                    style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--color-error)' }}
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 9999,
+                      background: 'var(--color-error)',
+                    }}
                   />
                 )}
               </Link>
@@ -205,7 +327,15 @@ export function RegencyHubPage() {
       )}
 
       {/* Filter & Sort Toolbar */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        }}
+      >
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <select
             className="eg-select"

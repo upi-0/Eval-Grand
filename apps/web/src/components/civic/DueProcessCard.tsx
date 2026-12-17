@@ -1,16 +1,19 @@
 import { Scale } from 'lucide-react';
 
 interface DueProcessCardProps {
-  proceduralStatus?: string;
-  registrationNumber?: string;
-  authorityName?: string;
+  proceduralStatus?: string | null;
+  registrationNumber?: string | null;
+  authorityName?: string | null;
 }
 
 export function DueProcessCard({
-  proceduralStatus = 'Dalam Pemeriksaan Prosedural',
-  registrationNumber = 'Menunggu Registrasi Resmi APH',
+  proceduralStatus,
+  registrationNumber,
   authorityName,
 }: DueProcessCardProps) {
+  const statusDisplay = proceduralStatus || 'Dalam Pemeriksaan Prosedural';
+  const regDisplay = registrationNumber || 'Menunggu Registrasi Resmi APH';
+
   return (
     <div
       style={{
@@ -39,12 +42,12 @@ export function DueProcessCard({
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 13 }}>
         <div>
           <span style={{ color: 'var(--color-text-secondary)' }}>Status Prosedural: </span>
-          <strong style={{ color: 'var(--color-text-primary)' }}>{proceduralStatus}</strong>
+          <strong style={{ color: 'var(--color-text-primary)' }}>{statusDisplay}</strong>
         </div>
         <div>
           <span style={{ color: 'var(--color-text-secondary)' }}>No. Registrasi: </span>
           <span className="eg-mono" style={{ fontWeight: 600, color: 'var(--eg-info-ink)' }}>
-            {registrationNumber}
+            {regDisplay}
           </span>
         </div>
         {authorityName && (
@@ -55,8 +58,9 @@ export function DueProcessCard({
         )}
       </div>
       <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
-        Demi menjaga asas praduga tak bersalah dan kerahasiaan materi penyidikan, instansi penegak hukum cukup
-        menampilkan status prosedural terverifikasi tanpa membuka berkas penyidikan ke publik.
+        Demi menjaga asas praduga tak bersalah dan kerahasiaan materi penyidikan, instansi penegak
+        hukum cukup menampilkan status prosedural terverifikasi tanpa membuka berkas penyidikan ke
+        publik.
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import type { IncidentCategory } from '../../types/core';
+import type { IncidentCategory } from '../../types/api';
 
 const HAZARD_SET = new Set<IncidentCategory>(['Bencana Alam', 'Tanah Longsor', 'Banjir']);
 const WORKS_SET = new Set<IncidentCategory>(['Kerusakan Infrastruktur', 'Kecelakaan']);

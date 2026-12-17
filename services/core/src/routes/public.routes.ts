@@ -450,12 +450,33 @@ export const publicRoutes = new Hono()
     const regencySlug = c.req.query('regency');
     const kecamatanSlug = c.req.query('kecamatan');
     const jalan = c.req.query('jalan');
+    const authoritySlug = c.req.query('authority');
     const limitParam = Number.parseInt(c.req.query('limit') ?? '50', 10);
     const limit = Number.isFinite(limitParam)
       ? Math.min(Math.max(limitParam, 1), 100)
       : 50;
 
     const conditions = [eq(reports.publishingDecision, 'auto_publish')];
+
+    if (authoritySlug) {
+      const [auth] = await db
+        .select({ id: authorities.id })
+        .from(authorities)
+        .where(eq(authorities.slug, authoritySlug))
+        .limit(1);
+      if (!auth) return c.json({ items: [], total: 0 });
+      const linked = await db
+        .select({ reportId: reportAuthorities.reportId })
+        .from(reportAuthorities)
+        .where(eq(reportAuthorities.authorityId, auth.id));
+      if (linked.length === 0) return c.json({ items: [], total: 0 });
+      conditions.push(
+        inArray(
+          reports.id,
+          linked.map((l) => l.reportId),
+        ),
+      );
+    }
 
     if (regencySlug) {
       const [reg] = await db
@@ -801,23 +822,37 @@ export const publicRoutes = new Hono()
     }
 
     const rows = await db
-      .select()
+      .select({
+        log: auditLogs,
+        reportPublicId: reports.publicId,
+        regencySlug: regencies.slug,
+        regencyName: regencies.name,
+        regencyType: regencies.regencyType,
+      })
       .from(auditLogs)
+      .leftJoin(reports, eq(reports.id, auditLogs.reportId))
+      .leftJoin(regencies, eq(regencies.id, auditLogs.regencyId))
       .where(and(...conditions))
       .orderBy(desc(auditLogs.occurredAt))
       .limit(limit);
 
     return c.json({
-      items: rows.map((l) => ({
-        id: l.id,
-        occurred_at: l.occurredAt.toISOString(),
-        actor_role: l.actorRole,
-        actor_label: l.actorLabel,
-        action: l.action,
-        report_id: l.reportId,
-        regency_id: l.regencyId,
-        reason: l.reason,
-        metadata: l.metadataJsonb,
+      items: rows.map((row) => ({
+        id: row.log.id,
+        occurred_at: row.log.occurredAt.toISOString(),
+        actor_role: row.log.actorRole,
+        actor_label: row.log.actorLabel,
+        action: row.log.action,
+        report_id: row.log.reportId,
+        report_public_id: row.reportPublicId ?? null,
+        regency_id: row.log.regencyId,
+        regency_slug: row.regencySlug ?? null,
+        regency_name:
+          row.regencyName && row.regencyType
+            ? formatRegencyDisplayName(row.regencyName, row.regencyType)
+            : (row.regencyName ?? null),
+        reason: row.log.reason,
+        metadata: row.log.metadataJsonb,
       })),
       total: rows.length,
     });

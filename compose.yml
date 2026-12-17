@@ -227,6 +227,22 @@ services:
         condition: service_healthy
     command: ["node", "dist/entries/consumer.js"]
 
+  web:
+    image: eval-grand-web:latest
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    init: true
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+    depends_on:
+      core-api:
+        condition: service_started
+    environment:
+      PORT: 5173
+      CORE_API_INTERNAL_URL: http://core-api:${CORE_PORT:-3000}
+    restart: unless-stopped
+
   crawler-fulfill:
     <<: *crawler-base
     command: ["--routes", "fulfill"]

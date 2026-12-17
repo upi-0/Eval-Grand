@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Button } from '@astryxdesign/core/Button';
 import { ArrowLeft, CheckCircle2, Shield } from 'lucide-react';
-import { useCore } from '../../store/coreStore';
+import { ApiError, publicApi } from '../../lib/apiClient';
 
 interface ActionFormProps {
   mode: 'evidence' | 'dispute' | 'needs_evidence_contribute';
@@ -11,18 +11,40 @@ interface ActionFormProps {
 export function CitizenActionPage({ mode }: ActionFormProps) {
   const { report_id, item_id } = useParams();
   const targetId = report_id || item_id || '';
-  const { state, submitCitizenContribution } = useCore();
   const navigate = useNavigate();
 
-  const record = state.cases.find((c) => c.report_id === targetId);
-  const [jalanLandmark, setJalanLandmark] = useState(
-    record?.payload.validations.second.location.jalan || '',
-  );
-  const [observedDate, setObservedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [jalanLandmark, setJalanLandmark] = useState('');
+  const [observedDate, setObservedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState('');
-  const [attachmentLabel, setAttachmentLabel] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+
+  // Best-effort client preload of location jalan for form convenience
+  useEffect(() => {
+    if (!targetId) return;
+    let cancelled = false;
+
+    const preload =
+      mode === 'needs_evidence_contribute'
+        ? publicApi.getNeedsEvidenceItem(targetId).then((res) => res.item.location.jalan)
+        : publicApi.getReport(targetId).then((res) => res.report.location.jalan);
+
+    preload
+      .then((jalan) => {
+        if (!cancelled && jalan) {
+          setJalanLandmark((prev) => prev || jalan);
+        }
+      })
+      .catch(() => {
+        // Non-blocking convenience preload
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, targetId]);
 
   const title =
     mode === 'dispute'
@@ -34,28 +56,72 @@ export function CitizenActionPage({ mode }: ActionFormProps) {
   const backHref =
     mode === 'needs_evidence_contribute' ? '/needs-evidence' : `/reports/${targetId}`;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = submitCitizenContribution({
-      reportId: targetId,
-      type: mode,
-      jalanLandmark,
-      observedDate,
-      note,
-      attachmentLabel,
-    });
-    if (!res.ok) {
-      setError(res.error || 'Gagal mengirim kontribusi.');
+
+    const trimmedNote = note.trim();
+    if (trimmedNote.length < 10) {
+      setError('Catatan faktual minimal 10 karakter.');
       return;
     }
-    setSubmitted(true);
+
+    if (mode === 'dispute' && !selectedFile) {
+      setError('Lampiran foto bukti lapangan wajib disertakan untuk sanggahan penyelesaian.');
+      return;
+    }
+
+    let payload: FormData | Record<string, unknown>;
+    if (selectedFile) {
+      const formData = new FormData();
+      formData.append('note', trimmedNote);
+      if (jalanLandmark.trim()) formData.append('jalan_landmark', jalanLandmark.trim());
+      if (observedDate) formData.append('observed_date', observedDate);
+      formData.append('attachment', selectedFile);
+      formData.append('attachment_label', selectedFile.name);
+      payload = formData;
+    } else {
+      payload = {
+        note: trimmedNote,
+        jalan_landmark: jalanLandmark.trim() || null,
+        observed_date: observedDate || null,
+      };
+    }
+
+    setSubmitting(true);
+    try {
+      if (mode === 'dispute') {
+        await publicApi.submitDispute(targetId, payload);
+      } else if (mode === 'needs_evidence_contribute') {
+        await publicApi.contributeNeedsEvidence(targetId, payload);
+      } else {
+        await publicApi.submitEvidence(targetId, payload);
+      }
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal mengirim kontribusi ke server. Silakan coba lagi.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="eg-container" style={{ maxWidth: 680 }}>
       <div style={{ marginBottom: 14 }}>
-        <Link to={backHref} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600 }}>
+        <Link
+          to={backHref}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
           <ArrowLeft size={14} strokeWidth={1.75} />
           Kembali
         </Link>
@@ -92,8 +158,10 @@ export function CitizenActionPage({ mode }: ActionFormProps) {
         >
           <Shield size={15} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>
-            Setiap bukti dan sanggahan akan melewati <strong>AI Validation, PII Redaction, dan Verifikator Independen</strong> sebelum
-            tampil di thread publik atau membuka ulang Public SLA Clock. Identitas pengirim tidak pernah dipublikasikan.
+            Setiap bukti dan sanggahan akan melewati{' '}
+            <strong>AI Validation, PII Redaction, dan Verifikator Independen</strong> sebelum tampil
+            di thread publik atau membuka ulang Public SLA Clock. Identitas pengirim tidak pernah
+            dipublikasikan.
           </span>
         </div>
 
@@ -115,10 +183,16 @@ export function CitizenActionPage({ mode }: ActionFormProps) {
               Kontribusi Terkirim ke Antrean Verifikasi
             </div>
             <p style={{ margin: 0, fontSize: 13.5 }}>
-              Data Anda telah masuk ke antrean <code>/verifier/contributions</code> untuk verifikasi dan redaksi PII.
+              Data Anda telah masuk ke antrean <code>/verifier/contributions</code> untuk verifikasi
+              dan redaksi PII.
             </p>
             <div style={{ display: 'flex', gap: 10 }}>
-              <Button label="Kembali ke Laporan" variant="primary" size="sm" onClick={() => navigate(backHref)} />
+              <Button
+                label="Kembali ke Laporan"
+                variant="primary"
+                size="sm"
+                onClick={() => navigate(backHref)}
+              />
             </div>
           </div>
         ) : (
@@ -156,13 +230,13 @@ export function CitizenActionPage({ mode }: ActionFormProps) {
               <input
                 id="attach"
                 type="file"
-                accept="image/*,video/*"
+                accept="image/*"
                 className="eg-input"
-                onChange={(e) => setAttachmentLabel(e.target.files?.[0]?.name || '')}
+                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
               />
-              {attachmentLabel && (
+              {selectedFile && (
                 <span className="eg-mono" style={{ fontSize: 12, color: 'var(--eg-teal-ink)' }}>
-                  File dipilih: {attachmentLabel}
+                  File dipilih: {selectedFile.name} ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
                 </span>
               )}
             </div>
@@ -201,12 +275,25 @@ export function CitizenActionPage({ mode }: ActionFormProps) {
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Button label="Batal" variant="ghost" size="md" onClick={() => navigate(backHref)} />
               <Button
-                label={mode === 'dispute' ? 'Ajukan Sanggahan' : 'Kirim Bukti Tambahan'}
+                label="Batal"
+                variant="ghost"
+                size="md"
+                isDisabled={submitting}
+                onClick={() => navigate(backHref)}
+              />
+              <Button
+                label={
+                  submitting
+                    ? 'Mengirim...'
+                    : mode === 'dispute'
+                      ? 'Ajukan Sanggahan'
+                      : 'Kirim Bukti Tambahan'
+                }
                 variant="primary"
                 size="md"
                 type="submit"
+                isDisabled={submitting}
               />
             </div>
           </form>

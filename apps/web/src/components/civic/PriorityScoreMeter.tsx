@@ -1,9 +1,13 @@
 import { ShieldCheck } from 'lucide-react';
-import type { SecondValidatePriorityScores } from '../../types/core';
+
+export interface PriorityScoreBreakdown {
+  urgency_impact?: number | null;
+  evidence_completeness?: number | null;
+}
 
 interface PriorityScoreMeterProps {
   score: number;
-  breakdown?: SecondValidatePriorityScores;
+  breakdown?: PriorityScoreBreakdown | null;
   compact?: boolean;
 }
 
@@ -28,9 +32,7 @@ export function PriorityScoreMeter({ score, breakdown, compact = false }: Priori
           >
             {score.toFixed(2)}
           </span>
-          <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-            Skor Prioritas
-          </span>
+          <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Skor Prioritas</span>
         </div>
         {!compact && (
           <span
@@ -54,7 +56,7 @@ export function PriorityScoreMeter({ score, breakdown, compact = false }: Priori
         aria-label={`Skor prioritas ${pct} persen`}
         style={{
           width: compact ? 104 : '100%',
-          height: compact ? 4 : 4,
+          height: 4,
           borderRadius: 0,
           background: 'var(--color-background-muted)',
           overflow: 'hidden',
@@ -90,7 +92,7 @@ export function PriorityScoreMeter({ score, breakdown, compact = false }: Priori
             </span>
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)', marginTop: 2 }}>
-            Dihitung oleh Decision Model (Jev 1.14) tanpa metrik like/viralitas.
+            Formula: clamp(0.65 × Urgensi + 0.35 × Bukti, 0, 1)
           </div>
         </div>
       )}

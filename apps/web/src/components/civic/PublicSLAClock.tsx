@@ -1,16 +1,25 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, Clock, RotateCcw, ShieldAlert } from 'lucide-react';
-import type { SlaStatus } from '../../types/core';
+import type { SlaStatus } from '../../types/api';
 
 interface PublicSLAClockProps {
   status: SlaStatus;
-  deadlineIso: string;
+  deadlineIso?: string | null;
   compact?: boolean;
   hideStatusText?: boolean;
 }
 
-function formatDurationDelta(deadlineIso: string): { isPast: boolean; label: string } {
-  const diffMs = new Date(deadlineIso).getTime() - Date.now();
+function formatDurationDelta(
+  deadlineIso?: string | null,
+): { isPast: boolean; label: string; hasDeadline: boolean } {
+  if (!deadlineIso) {
+    return { isPast: false, label: '—', hasDeadline: false };
+  }
+  const deadlineMs = new Date(deadlineIso).getTime();
+  if (!Number.isFinite(deadlineMs)) {
+    return { isPast: false, label: '—', hasDeadline: false };
+  }
+  const diffMs = deadlineMs - Date.now();
   const absMin = Math.max(1, Math.round(Math.abs(diffMs) / 60_000));
   const hours = Math.floor(absMin / 60);
   const mins = absMin % 60;
@@ -18,6 +27,7 @@ function formatDurationDelta(deadlineIso: string): { isPast: boolean; label: str
   return {
     isPast: diffMs < 0,
     label: diffMs < 0 ? `+${formatted}` : formatted,
+    hasDeadline: true,
   };
 }
 
@@ -40,28 +50,28 @@ export function PublicSLAClock({
     }
   > = {
     on_track: {
-      shortLabel: `On Track · ${delta.label}`,
+      shortLabel: delta.hasDeadline ? `On Track · ${delta.label}` : 'On Track',
       statusLabel: 'On Track',
       primaryReadout: delta.label,
       ink: 'var(--eg-success-ink)',
       Icon: Clock,
     },
     approaching: {
-      shortLabel: `Mendekati Batas · ${delta.label}`,
+      shortLabel: delta.hasDeadline ? `Mendekati Batas · ${delta.label}` : 'Mendekati Batas',
       statusLabel: 'Mendekati Batas',
       primaryReadout: delta.label,
       ink: 'var(--eg-warning-ink)',
       Icon: Clock,
     },
     normative: {
-      shortLabel: `Normatif · ${delta.label}`,
+      shortLabel: delta.hasDeadline ? `Normatif · ${delta.label}` : 'Normatif',
       statusLabel: 'Respon Normatif',
       primaryReadout: delta.label,
       ink: 'var(--eg-warning-ink)',
       Icon: AlertTriangle,
     },
     overdue: {
-      shortLabel: `Overdue · ${delta.label}`,
+      shortLabel: delta.hasDeadline ? `Overdue · ${delta.label}` : 'Overdue',
       statusLabel: 'Overdue / Unanswered',
       primaryReadout: delta.label,
       ink: 'var(--eg-error-ink)',
@@ -75,7 +85,7 @@ export function PublicSLAClock({
       Icon: CheckCircle2,
     },
     disputed: {
-      shortLabel: `Disanggah · ${delta.label}`,
+      shortLabel: delta.hasDeadline ? `Disanggah · ${delta.label}` : 'Disanggah',
       statusLabel: 'Disanggah · SLA Dibuka Ulang',
       primaryReadout: delta.label,
       ink: 'var(--eg-error-ink)',
@@ -90,8 +100,12 @@ export function PublicSLAClock({
     return (
       <span
         className="eg-mono"
-        title={hideStatusText ? `${statusLabel}${status === 'resolved' ? '' : ` · ${delta.label}`}` : undefined}
-        aria-label={`${statusLabel}${status === 'resolved' ? '' : ` ${delta.label}`}`}
+        title={
+          hideStatusText
+            ? `${statusLabel}${status === 'resolved' || !delta.hasDeadline ? '' : ` · ${delta.label}`}`
+            : undefined
+        }
+        aria-label={`${statusLabel}${status === 'resolved' || !delta.hasDeadline ? '' : ` ${delta.label}`}`}
         style={{
           display: 'inline-flex',
           alignItems: 'center',

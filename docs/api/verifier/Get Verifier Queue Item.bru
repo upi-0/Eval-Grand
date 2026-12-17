@@ -31,5 +31,6 @@ docs {
 
   ## Responses
   - `200 OK`: `{ "report": { ... }, "raw_intakes": [ ... ], "frames": [ ... ] }`
+    - `report` includes raw report fields plus additive `location` (`{ provinsi, regency, regency_display, regency_slug, type, kecamatan, jalan }`), `categories` (`string[]`), and `authorities`.
   - `404 Not Found` (`REPORT_NOT_FOUND`).
 }

@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import { FileText, ShieldCheck, X } from 'lucide-react';
-import type { PostFramePayload } from '../../types/core';
+
+export interface EvidenceFrameLike {
+  ocr_context?: string | null;
+  ocrContext?: string | null;
+  context?: string | null;
+}
 
 interface EvidenceGalleryProps {
   mediaUrls: string[];
-  frames?: PostFramePayload[] | null;
+  frames?: EvidenceFrameLike[] | null;
   showOcr?: boolean;
 }
 
@@ -29,7 +34,10 @@ export function EvidenceGallery({ mediaUrls, frames, showOcr = false }: Evidence
   }
 
   const ocrTexts = (frames || [])
-    .map((f, idx) => ({ idx: idx + 1, text: (f.context || '').trim() }))
+    .map((f, idx) => ({
+      idx: idx + 1,
+      text: (f.ocr_context ?? f.ocrContext ?? f.context ?? '').trim(),
+    }))
     .filter((x) => x.text.length > 0);
 
   return (
@@ -94,7 +102,7 @@ export function EvidenceGallery({ mediaUrls, frames, showOcr = false }: Evidence
         )}
       </div>
 
-      {/* Journalistic Provenance Caption Bar (below images — zero floating dark pills) */}
+      {/* Journalistic Provenance Caption Bar */}
       <figcaption
         style={{
           display: 'flex',
@@ -109,7 +117,8 @@ export function EvidenceGallery({ mediaUrls, frames, showOcr = false }: Evidence
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           <ShieldCheck size={13} strokeWidth={1.75} style={{ color: 'var(--eg-teal-ink)' }} />
           <span>
-            Media Teredaksi PII · <span className="eg-mono">{mediaUrls.length}</span> frame bukti lapangan terverifikasi
+            Media Teredaksi PII · <span className="eg-mono">{mediaUrls.length}</span> frame bukti
+            lapangan terverifikasi
           </span>
         </span>
         <span style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
@@ -117,7 +126,7 @@ export function EvidenceGallery({ mediaUrls, frames, showOcr = false }: Evidence
         </span>
       </figcaption>
 
-      {/* Role-gated OCR Transcripts (OPD & Verifier only — hidden on Public per docs/sitemap.md) */}
+      {/* Role-gated OCR Transcripts (OPD & Verifier only — hidden on Public) */}
       {showOcr && ocrTexts.length > 0 && (
         <div
           style={{
@@ -143,7 +152,9 @@ export function EvidenceGallery({ mediaUrls, frames, showOcr = false }: Evidence
             }}
           >
             <FileText size={14} strokeWidth={1.75} />
-            {ocrOpen ? 'Sembunyikan Transkrip OCR Frame' : `Lihat Transkrip OCR Frame (${ocrTexts.length}) — Khusus Internal/Verifikator`}
+            {ocrOpen
+              ? 'Sembunyikan Transkrip OCR Frame'
+              : `Lihat Transkrip OCR Frame (${ocrTexts.length}) — Khusus Internal/Verifikator`}
           </button>
           {ocrOpen && (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>

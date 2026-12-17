@@ -2,11 +2,14 @@ import { useNavigate } from 'react-router';
 import { Button } from '@astryxdesign/core/Button';
 import { FileQuestion, MapPin } from 'lucide-react';
 import { formatRegencyDisplayName } from '../../lib/slugs';
-import type { PublicCaseProjection } from '../../lib/visibility';
+import type { PublicReport } from '../../types/api';
 import { CategoryPill } from './CategoryPill';
 
-export function NeedsEvidenceClusterCard({ item }: { item: PublicCaseProjection }) {
+export function NeedsEvidenceClusterCard({ item }: { item: PublicReport }) {
   const navigate = useNavigate();
+  const regencyLabel =
+    item.location.regency_display ||
+    formatRegencyDisplayName(item.location.regency, item.location.type);
 
   return (
     <article
@@ -19,13 +22,27 @@ export function NeedsEvidenceClusterCard({ item }: { item: PublicCaseProjection 
         gap: 10,
       }}
     >
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 12.5,
+            color: 'var(--color-text-secondary)',
+          }}
+        >
           <MapPin size={14} strokeWidth={1.75} />
           <strong style={{ color: 'var(--color-text-primary)' }}>
-            {formatRegencyDisplayName(item.location.regency, item.location.type) ||
-              item.location.provinsi ||
-              'Lokasi Belum Terkonfirmasi'}
+            {regencyLabel || item.location.provinsi || 'Lokasi Belum Terkonfirmasi'}
           </strong>
           {item.location.kecamatan && <span>› {item.location.kecamatan}</span>}
         </div>
@@ -46,13 +63,27 @@ export function NeedsEvidenceClusterCard({ item }: { item: PublicCaseProjection 
       </p>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span
+          style={{
+            fontSize: 12,
+            color: 'var(--color-text-secondary)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+          }}
+        >
           <FileQuestion size={13} strokeWidth={1.75} />
           Bukti dibutuhkan:
         </span>
-        {item.missing_evidence_hints.map((hint, idx) => (
-          <span key={hint} className="eg-mono" style={{ fontSize: 12, color: 'var(--color-text-primary)', fontWeight: 500 }}>
-            {idx > 0 && <span style={{ color: 'var(--color-text-muted)', marginRight: 8 }}>·</span>}
+        {(item.missing_evidence_hints || []).map((hint, idx) => (
+          <span
+            key={hint}
+            className="eg-mono"
+            style={{ fontSize: 12, color: 'var(--color-text-primary)', fontWeight: 500 }}
+          >
+            {idx > 0 && (
+              <span style={{ color: 'var(--color-text-muted)', marginRight: 8 }}>·</span>
+            )}
             {hint}
           </span>
         ))}
@@ -69,7 +100,7 @@ export function NeedsEvidenceClusterCard({ item }: { item: PublicCaseProjection 
         }}
       >
         <div style={{ display: 'flex', gap: 10 }}>
-          {item.category.slice(0, 2).map((cat) => (
+          {item.categories.slice(0, 2).map((cat) => (
             <CategoryPill key={cat} category={cat} />
           ))}
         </div>

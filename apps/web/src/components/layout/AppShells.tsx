@@ -2,22 +2,23 @@ import React from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import {
   Activity,
+  Building2,
   ClipboardCheck,
   FileSearch,
   Inbox,
-  LogIn,
+  KeyRound,
   Scale,
   ScrollText,
   ShieldCheck,
 } from 'lucide-react';
-import { useCore } from '../../store/coreStore';
-import type { UserRole } from '../../types/core';
+import { useAuth } from '../../store/authStore';
+import type { UserRole } from '../../types/api';
 import { BrandLogo } from '../civic/BrandLogo';
-import { DemoToolbar } from './DemoToolbar';
+import { SessionMenu } from './SessionMenu';
 
 export function PublicShell() {
-  const { state } = useCore();
-  const isDark = state.appearance === 'dark';
+  const { appearance } = useAuth();
+  const isDark = appearance === 'dark';
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -48,7 +49,10 @@ export function PublicShell() {
             <Link to="/" style={{ textDecoration: 'none' }}>
               <BrandLogo inverted={isDark} height={28} />
             </Link>
-            <nav aria-label="Navigasi Publik" style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+            <nav
+              aria-label="Navigasi Publik"
+              style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}
+            >
               <NavLink to="/r/kota-bandung" style={navLinkStyle}>
                 Wilayah Pilot
               </NavLink>
@@ -65,21 +69,7 @@ export function PublicShell() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Link
-              to="/login"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: 'var(--color-text-secondary)',
-              }}
-            >
-              <LogIn size={14} strokeWidth={1.75} />
-              Masuk Instansi
-            </Link>
-            <DemoToolbar inverted={false} />
+            <SessionMenu inverted={false} />
           </div>
         </div>
       </header>
@@ -102,7 +92,8 @@ export function PublicShell() {
           style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12 }}
         >
           <div>
-            <strong>Eval Grand</strong> — Forum Akuntabilitas Publik Independen · Anti-<em>No Viral No Justice</em> &amp; Anti-<em>Trial by Social Media</em>.
+            <strong>Eval Grand</strong> — Forum Akuntabilitas Publik Independen · Anti-
+            <em>No Viral No Justice</em> &amp; Anti-<em>Trial by Social Media</em>.
           </div>
           <div style={{ display: 'flex', gap: 14 }}>
             <Link to="/scorecard">Scorecard SLA</Link>
@@ -116,8 +107,8 @@ export function PublicShell() {
 }
 
 export function OpdShell() {
-  const { state } = useCore();
-  const isDark = state.appearance === 'dark';
+  const { user, appearance } = useAuth();
+  const isDark = appearance === 'dark';
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -148,20 +139,14 @@ export function OpdShell() {
             <Link to="/opd" style={{ textDecoration: 'none' }}>
               <BrandLogo inverted={isDark} height={26} />
             </Link>
-            <span
-              className="eg-mono"
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                padding: '3px 8px',
-                borderRadius: 'var(--radius-inner)',
-                background: 'var(--eg-teal-tint)',
-                color: 'var(--eg-teal-ink)',
-                border: '1px solid var(--eg-teal-border)',
-              }}
+            <Building2
+              size={16}
+              strokeWidth={1.75}
+              style={{ color: 'var(--eg-teal-ink)' }}
+              aria-label="OPD Responder"
             >
-              OPD RESPONDER
-            </span>
+              <title>OPD Responder</title>
+            </Building2>
             <nav aria-label="Navigasi OPD" style={{ display: 'flex', gap: 4 }}>
               <NavLink to="/opd" end style={navLinkStyle}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -180,7 +165,7 @@ export function OpdShell() {
             <Link to="/" style={{ fontSize: 12.5, fontWeight: 500 }}>
               Lihat Versi Publik →
             </Link>
-            <DemoToolbar />
+            <SessionMenu />
           </div>
         </div>
       </header>
@@ -194,12 +179,19 @@ export function OpdShell() {
           color: 'var(--color-text-secondary)',
         }}
       >
-        <div className="eg-container-wide" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div
+          className="eg-container-wide"
+          style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}
+        >
           <span>
-            Instansi Aktif: <strong style={{ color: 'var(--color-text-primary)' }}>{state.session.authorityName || 'Semua OPD Pilot'}</strong>
+            Instansi Aktif:{' '}
+            <strong style={{ color: 'var(--color-text-primary)' }}>
+              {user?.authority_name || 'Instansi Terverifikasi'}
+            </strong>
           </span>
           <span>
-            Tata Kelola Independen: OPD tidak dapat menghapus atau menyembunyikan laporan warga. Setiap respon diaudit AI &amp; tercatat di Audit Log.
+            Tata Kelola Independen: OPD tidak dapat menghapus atau menyembunyikan laporan warga.
+            Setiap respon diaudit AI &amp; tercatat di Audit Log.
           </span>
         </div>
       </div>
@@ -242,24 +234,14 @@ export function VerifierShell() {
             <Link to="/verifier" style={{ textDecoration: 'none' }}>
               <BrandLogo inverted height={26} />
             </Link>
-            <span
-              className="eg-mono"
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                padding: '3px 8px',
-                borderRadius: 'var(--radius-inner)',
-                background: 'rgba(232, 185, 49, 0.16)',
-                color: '#F2C94C',
-                border: '1px solid rgba(232, 185, 49, 0.45)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-              }}
+            <ShieldCheck
+              size={16}
+              strokeWidth={1.75}
+              color="#F2C94C"
+              aria-label="Operator Independen"
             >
-              <ShieldCheck size={12} strokeWidth={1.75} />
-              OPERATOR INDEPENDEN · AUDIT AKTIF
-            </span>
+              <title>Operator Independen</title>
+            </ShieldCheck>
             <nav aria-label="Navigasi Verifikator" style={{ display: 'flex', gap: 4 }}>
               <NavLink to="/verifier" end style={darkNavLinkStyle}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -283,7 +265,66 @@ export function VerifierShell() {
             <Link to="/" style={{ fontSize: 12.5, color: '#9FB0CA' }}>
               Forum Publik →
             </Link>
-            <DemoToolbar inverted />
+            <SessionMenu inverted />
+          </div>
+        </div>
+      </header>
+
+      <main style={{ flex: 1, padding: '20px 0 44px' }}>
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+export function AdminShell() {
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="eg-ribbon-verifier" />
+      <header
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 200,
+          background: '#111827',
+          color: '#EEF3FA',
+          borderBottom: '1px solid #263659',
+        }}
+      >
+        <div
+          className="eg-container-wide"
+          style={{
+            minHeight: 56,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 14,
+            flexWrap: 'wrap',
+            paddingTop: 6,
+            paddingBottom: 6,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <Link to="/admin" style={{ textDecoration: 'none' }}>
+              <BrandLogo inverted height={26} />
+            </Link>
+            <KeyRound size={16} strokeWidth={1.75} color="#64C3C1" aria-label="Admin Sistem">
+              <title>Admin Sistem</title>
+            </KeyRound>
+            <nav aria-label="Navigasi Admin" style={{ display: 'flex', gap: 4 }}>
+              <NavLink to="/admin" end style={darkNavLinkStyle}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Building2 size={14} strokeWidth={1.75} /> Instansi &amp; Akun OPD
+                </span>
+              </NavLink>
+            </nav>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Link to="/" style={{ fontSize: 12.5, color: '#9FB0CA' }}>
+              Forum Publik →
+            </Link>
+            <SessionMenu inverted />
           </div>
         </div>
       </header>
@@ -302,15 +343,42 @@ export function RequireRole({
   allowed: UserRole[];
   children: React.ReactNode;
 }) {
-  const { state } = useCore();
+  const { user, status } = useAuth();
   const location = useLocation();
 
-  if (state.session.role === 'PUBLIC') {
-    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+  if (status === 'loading') {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        style={{
+          minHeight: '60vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          color: 'var(--color-text-secondary)',
+          fontSize: 13.5,
+        }}
+      >
+        <div className="eg-mono" style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+          AUTH CHECK
+        </div>
+        <div>Memverifikasi sesi akun...</div>
+      </div>
+    );
   }
-  if (!allowed.includes(state.session.role)) {
+
+  if (status === 'anonymous' || !user) {
+    const next = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
+  }
+
+  if (!allowed.includes(user.role)) {
     return <Navigate to="/403" replace />;
   }
+
   return <>{children}</>;
 }
 

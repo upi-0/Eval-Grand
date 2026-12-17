@@ -35,5 +35,6 @@ docs {
 
   ## Responses
   - `200 OK`: `{ "case": { ... } }`
+    - Includes `location` (`{ provinsi, regency, regency_display, regency_slug, type, kecamatan, jalan }`), `categories` (`string[]`), `sla_hours_limit`, `authorities`, `frames` (with `ocr_context` and resolved `url`), and `official_responses` (with resolved `proof_of_action_media_url`).
   - `404 Not Found` (`CASE_NOT_FOUND`): Case not found or not assigned to this authority.
 }

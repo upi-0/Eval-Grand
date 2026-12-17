@@ -1,10 +1,16 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../config/env.js';
 import { db } from '../db/client.js';
 import {
   auditLogs,
+  authorities,
   citizenContributions,
+  kecamatans,
+  provinces,
+  regencies,
+  reportAuthorities,
+  reportCategories,
   reportFrames,
   reportRawIntakes,
   reports,
@@ -15,6 +21,7 @@ import {
   VerifierDecisionSchema,
   VerifierEditReportSchema,
 } from '../lib/schemas.js';
+import { formatRegencyDisplayName } from '../lib/slugs.js';
 import { authMiddleware, requireRole, type AppEnv } from '../middleware/auth.js';
 import {
   decideContributionAsVerifier,
@@ -28,6 +35,101 @@ function isUuid(value: string): boolean {
   );
 }
 
+async function enrichVerifierReports(
+  reportRows: Array<typeof reports.$inferSelect>,
+) {
+  if (reportRows.length === 0) return [];
+
+  const reportIds = reportRows.map((r) => r.id);
+  const provinceIds = Array.from(
+    new Set(
+      reportRows.map((r) => r.provinceId).filter((x): x is string => !!x),
+    ),
+  );
+  const regencyIds = Array.from(
+    new Set(reportRows.map((r) => r.regencyId).filter((x): x is string => !!x)),
+  );
+  const kecamatanIds = Array.from(
+    new Set(
+      reportRows.map((r) => r.kecamatanId).filter((x): x is string => !!x),
+    ),
+  );
+
+  const [provRows, regRows, kecRows, catRows, authRows] = await Promise.all([
+    provinceIds.length > 0
+      ? db.select().from(provinces).where(inArray(provinces.id, provinceIds))
+      : Promise.resolve([]),
+    regencyIds.length > 0
+      ? db.select().from(regencies).where(inArray(regencies.id, regencyIds))
+      : Promise.resolve([]),
+    kecamatanIds.length > 0
+      ? db.select().from(kecamatans).where(inArray(kecamatans.id, kecamatanIds))
+      : Promise.resolve([]),
+    db
+      .select()
+      .from(reportCategories)
+      .where(inArray(reportCategories.reportId, reportIds)),
+    db
+      .select({
+        reportId: reportAuthorities.reportId,
+        authorityId: authorities.id,
+        slug: authorities.slug,
+        name: authorities.name,
+        authorityType: authorities.authorityType,
+        responsibilityScore: reportAuthorities.responsibilityScore,
+        osintDetectedResponse: reportAuthorities.osintDetectedResponse,
+        osintResponseSources: reportAuthorities.osintResponseSources,
+      })
+      .from(reportAuthorities)
+      .innerJoin(authorities, eq(authorities.id, reportAuthorities.authorityId))
+      .where(inArray(reportAuthorities.reportId, reportIds)),
+  ]);
+
+  const provMap = new Map(provRows.map((p) => [p.id, p]));
+  const regMap = new Map(regRows.map((r) => [r.id, r]));
+  const kecMap = new Map(kecRows.map((k) => [k.id, k]));
+
+  return reportRows.map((r) => {
+    const prov = r.provinceId ? provMap.get(r.provinceId) : null;
+    const reg = r.regencyId ? regMap.get(r.regencyId) : null;
+    const kec = r.kecamatanId ? kecMap.get(r.kecamatanId) : null;
+
+    const cats = catRows
+      .filter((c) => c.reportId === r.id)
+      .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
+      .map((c) => c.category);
+
+    const auths = authRows
+      .filter((a) => a.reportId === r.id)
+      .map((a) => ({
+        id: a.authorityId,
+        slug: a.slug,
+        name: a.name,
+        authority_type: a.authorityType,
+        responsibility_score: a.responsibilityScore,
+        osint_detected_response: a.osintDetectedResponse,
+        osint_response_sources: a.osintResponseSources,
+      }));
+
+    return {
+      ...r,
+      location: {
+        provinsi: prov?.name ?? '',
+        regency: reg?.name ?? '',
+        regency_display: reg
+          ? formatRegencyDisplayName(reg.name, reg.regencyType)
+          : '',
+        regency_slug: reg?.slug ?? null,
+        type: reg?.regencyType ?? null,
+        kecamatan: kec?.name ?? '',
+        jalan: r.jalan,
+      },
+      categories: cats,
+      authorities: auths,
+    };
+  });
+}
+
 export const verifierRoutes = new Hono<AppEnv>()
   .use('*', authMiddleware, requireRole('VERIFIER'))
   .get('/queue', async (c) => {
@@ -38,7 +140,8 @@ export const verifierRoutes = new Hono<AppEnv>()
       .orderBy(desc(reports.priorityScore), asc(reports.createdAt))
       .limit(100);
 
-    return c.json({ items: rows, total: rows.length });
+    const items = await enrichVerifierReports(rows);
+    return c.json({ items, total: items.length });
   })
   .get('/queue/:id', async (c) => {
     const idParam = c.req.param('id');
@@ -57,7 +160,8 @@ export const verifierRoutes = new Hono<AppEnv>()
       );
     }
 
-    const [rawIntakes, frames] = await Promise.all([
+    const [[enrichedReport], rawIntakes, frames] = await Promise.all([
+      enrichVerifierReports([report]),
       db
         .select()
         .from(reportRawIntakes)
@@ -70,7 +174,7 @@ export const verifierRoutes = new Hono<AppEnv>()
     ]);
 
     return c.json({
-      report,
+      report: enrichedReport,
       raw_intakes: rawIntakes,
       frames: frames.map((f) => ({
         ...f,
@@ -107,13 +211,26 @@ export const verifierRoutes = new Hono<AppEnv>()
   })
   .get('/contributions', async (c) => {
     const rows = await db
-      .select()
+      .select({
+        contribution: citizenContributions,
+        reportPublicId: reports.publicId,
+      })
       .from(citizenContributions)
+      .leftJoin(reports, eq(reports.id, citizenContributions.reportId))
       .where(eq(citizenContributions.status, 'pending'))
       .orderBy(asc(citizenContributions.createdAt))
       .limit(100);
 
-    return c.json({ items: rows, total: rows.length });
+    const items = rows.map((row) => ({
+      ...row.contribution,
+      report_public_id: row.reportPublicId ?? null,
+      attachment_url: resolveBobUrl(row.contribution.attachmentBob, {
+        hfRepo: env.HF_REPO,
+        apiBaseUrl: env.CORE_API_BASE_URL,
+      }),
+    }));
+
+    return c.json({ items, total: items.length });
   })
   .post('/contributions/:id/decision', async (c) => {
     const user = c.get('user')!;
@@ -138,10 +255,28 @@ export const verifierRoutes = new Hono<AppEnv>()
       : 100;
 
     const rows = await db
-      .select()
+      .select({
+        log: auditLogs,
+        reportPublicId: reports.publicId,
+        regencySlug: regencies.slug,
+        regencyName: regencies.name,
+        regencyType: regencies.regencyType,
+      })
       .from(auditLogs)
+      .leftJoin(reports, eq(reports.id, auditLogs.reportId))
+      .leftJoin(regencies, eq(regencies.id, auditLogs.regencyId))
       .orderBy(desc(auditLogs.occurredAt))
       .limit(limit);
 
-    return c.json({ items: rows, total: rows.length });
+    const items = rows.map((row) => ({
+      ...row.log,
+      report_public_id: row.reportPublicId ?? null,
+      regency_slug: row.regencySlug ?? null,
+      regency_name:
+        row.regencyName && row.regencyType
+          ? formatRegencyDisplayName(row.regencyName, row.regencyType)
+          : (row.regencyName ?? null),
+    }));
+
+    return c.json({ items, total: items.length });
   });

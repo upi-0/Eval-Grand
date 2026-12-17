@@ -6,10 +6,12 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({ variant = 'lockup', inverted = false, height = 30 }: BrandLogoProps) {
+  const markSrc = inverted ? '/brand/logo-mark-dark.svg' : '/brand/logo-mark.svg';
+
   if (variant === 'mark') {
     return (
       <img
-        src="/brand/logo-mark.png"
+        src={markSrc}
         alt="Eval Grand"
         style={{ height, width: 'auto', display: 'block' }}
       />
@@ -19,7 +21,7 @@ export function BrandLogo({ variant = 'lockup', inverted = false, height = 30 }:
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
       <img
-        src="/brand/logo-mark.png"
+        src={markSrc}
         alt=""
         aria-hidden="true"
         style={{ height, width: 'auto', display: 'block' }}

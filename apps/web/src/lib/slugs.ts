@@ -1,4 +1,4 @@
-import type { RegencyType } from '../types/core';
+import type { RegencyType } from '../types/api';
 
 export const RESERVED_REGENCY_SUBPATHS = new Set([
   'needs-evidence',
