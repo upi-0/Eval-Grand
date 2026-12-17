@@ -57,6 +57,64 @@ x-core-base: &core-base
     CORE_SLA_SWEEP_INTERVAL_MS: ${CORE_SLA_SWEEP_INTERVAL_MS:-60000}
   restart: unless-stopped
 
+x-ai-base: &ai-base
+  image: eval-grand-ai:latest
+  build:
+    context: .
+    dockerfile: services/ai/Dockerfile
+  init: true
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+    core-api:
+      condition: service_started
+  environment:
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+    RABBITMQ_HEARTBEAT: ${RABBITMQ_HEARTBEAT:-600}
+    RABBITMQ_CONNECT_RETRIES: ${RABBITMQ_CONNECT_RETRIES:-15}
+    RABBITMQ_RETRY_DELAY: ${RABBITMQ_RETRY_DELAY:-2.0}
+    AI_EXCHANGE: ${AI_EXCHANGE:-ai}
+    AI_CRAWLER_EXCHANGE: ${AI_CRAWLER_EXCHANGE:-crawler}
+    AI_CRAWLER_FULFILL_ROUTING_KEY: ${AI_CRAWLER_FULFILL_ROUTING_KEY:-fulfill}
+    AI_CORE_EXCHANGE: ${AI_CORE_EXCHANGE:-core}
+    AI_CORE_REPORT_ROUTING_KEY: ${AI_CORE_REPORT_ROUTING_KEY:-report}
+    AI_CORE_AUDIT_RESULT_ROUTING_KEY: ${AI_CORE_AUDIT_RESULT_ROUTING_KEY:-audit_authority_message}
+    AI_AUDIT_AUTHORITY_ROUTING_KEY: ${AI_AUDIT_AUTHORITY_ROUTING_KEY:-audit_authority_message}
+    AI_DECISION_BASEURL: ${AI_DECISION_BASEURL:-https://api.typesafe.ai}
+    AI_DECISION_ENDPOINT: ${AI_DECISION_ENDPOINT:-systemone}
+    AI_DECISION_API_KEY: ${AI_DECISION_API_KEY}
+    AI_DECISION_MODEL: ${AI_DECISION_MODEL:-jev-1.14}
+    AI_DECISION_TIMEOUT: ${AI_DECISION_TIMEOUT:-30.0}
+    AI_DECISION_MAX_RETRIES: ${AI_DECISION_MAX_RETRIES:-2}
+    AI_DECISION_RETRY_BACKOFF: ${AI_DECISION_RETRY_BACKOFF:-0.5}
+    AI_PILOT_REGION: ${AI_PILOT_REGION:-Indonesia (Wilayah Percontohan)}
+    AI_FIRST_VALIDATE_MIN_ACTIONABLE: ${AI_FIRST_VALIDATE_MIN_ACTIONABLE:-0.5}
+    AI_FIRST_VALIDATE_MIN_MATCH: ${AI_FIRST_VALIDATE_MIN_MATCH:-0.45}
+    AI_FIRST_VALIDATE_MIN_LOCATION: ${AI_FIRST_VALIDATE_MIN_LOCATION:-0.5}
+    AI_FIRST_VALIDATE_REQUIRE_LOCATION: ${AI_FIRST_VALIDATE_REQUIRE_LOCATION:-false}
+    CORE_API_BASE_URL: http://core-api:${CORE_PORT:-3000}
+    CORE_INTERNAL_API_KEY: ${CORE_INTERNAL_API_KEY:-change-me-internal-ai-key}
+    CORE_API_TIMEOUT: ${CORE_API_TIMEOUT:-15.0}
+    CORE_API_MAX_RETRIES: ${CORE_API_MAX_RETRIES:-2}
+    CORE_API_RETRY_BACKOFF: ${CORE_API_RETRY_BACKOFF:-0.5}
+    HF_REPO: ${HF_REPO}
+    HF_TOKEN: ${HF_TOKEN}
+    AI_BOB_MAX_RETRIES: ${AI_BOB_MAX_RETRIES:-2}
+    AI_BOB_RETRY_BACKOFF: ${AI_BOB_RETRY_BACKOFF:-0.5}
+    AI_AGY_BIN: ${AI_AGY_BIN:-agy}
+    AI_AGY_AGENT: ${AI_AGY_AGENT:-osint-extractor}
+    AI_AGY_MODE: ${AI_AGY_MODE:-auto}
+    AI_AGY_MODEL: ${AI_AGY_MODEL:-}
+    AI_AGY_EFFORT: ${AI_AGY_EFFORT:-}
+    AI_AGY_TIMEOUT_SECONDS: ${AI_AGY_TIMEOUT_SECONDS:-120}
+    AI_AGY_SANDBOX: ${AI_AGY_SANDBOX:-false}
+    AI_AGY_AUTH_POLL_INTERVAL: ${AI_AGY_AUTH_POLL_INTERVAL:-10}
+    AI_HARNESS_CACHE_DIR: /app/services/ai/data/cache
+    AI_HARNESS_MAX_COMMENTS: ${AI_HARNESS_MAX_COMMENTS:-15}
+    AI_HARNESS_MEDIA_TIMEOUT: ${AI_HARNESS_MEDIA_TIMEOUT:-20.0}
+  restart: unless-stopped
+
 services:
   proxy:
     build: ./services/proxy
@@ -175,7 +233,24 @@ services:
     deploy:
       replicas: 2
 
+  ai-worker:
+    <<: *ai-base
+    command: ["python", "-u", "-m", "services.ai", "--routes", "first_validate", "audit_authority_message"]
+    deploy:
+      replicas: 1
+
+  ai-osint:
+    <<: *ai-base
+    command: ["python", "-u", "-m", "services.ai", "--routes", "second_validate"]
+    volumes:
+      - agy_state:/root/.gemini/antigravity-cli
+      - ai_cache:/app/services/ai/data/cache
+    deploy:
+      replicas: 1
+
 volumes:
   rabbitmq_data:
   postgres_data:
   core_uploads:
+  agy_state:
+  ai_cache:
