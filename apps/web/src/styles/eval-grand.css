@@ -263,7 +263,6 @@ a:hover {
   border: 1px solid var(--color-border-control);
   border-radius: var(--radius-element);
   padding: 8px 12px;
-  font-family: var(--eg-font-body);
   font-size: 14px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
@@ -549,9 +548,8 @@ a:hover {
   bottom: 0;
   width: 248px;
   z-index: 300;
-  background: #111827;
   color: #eef3fa;
-  border-right: 1px solid #233352;
+  border-right: 1px solid #2333525e;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -564,7 +562,7 @@ a:hover {
   padding: 10px 16px;
   font-size: 13.5px;
   font-weight: 500;
-  color: #c6d2e6;
+  color: var(--color-accent);
   text-decoration: none;
   border-left: 3px solid transparent;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -572,15 +570,15 @@ a:hover {
 
 .eg-admin-sidebar-link:hover {
   background: rgba(255, 255, 255, 0.06);
-  color: #eef3fa;
+  color: black;
   text-decoration: none;
 }
 
 .eg-admin-sidebar-link[aria-current='page'] {
   background: rgba(255, 255, 255, 0.09);
-  color: #f2c94c;
+  color: #325ad1;
   font-weight: 600;
-  border-left-color: #f2c94c;
+  border-left-color: #325ad1;
 }
 
 .eg-admin-sidebar-action {
@@ -589,10 +587,10 @@ a:hover {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 8px 12px;
+  padding-bottom:12px;
   background: transparent;
-  color: #c6d2e6;
-  border: 1px solid #233352;
+  color: var(--color-accent);
+  border-bottom: 1px solid #2333525e;
   border-radius: var(--radius-element);
   font-family: var(--eg-font-body);
   font-size: 12.5px;

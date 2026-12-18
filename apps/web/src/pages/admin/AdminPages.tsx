@@ -1087,21 +1087,6 @@ export function AdminCrawlerPage() {
     <div style={{ maxWidth: 1280, display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* Editorial Masthead */}
       <header style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div className="eg-dual-bar" aria-hidden="true">
-          <span className="eg-dual-bar-teal" />
-          <span className="eg-dual-bar-amber" />
-        </div>
-        <div
-          className="eg-mono"
-          style={{
-            fontSize: 11.5,
-            fontWeight: 600,
-            letterSpacing: '0.06em',
-            color: 'var(--eg-teal-ink)',
-          }}
-        >
-          KONSOL ADMIN · PIPELINE OSINT
-        </div>
         <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
           Crawler Manager
         </h1>
@@ -1113,9 +1098,7 @@ export function AdminCrawlerPage() {
             maxWidth: '70ch',
           }}
         >
-          Kirim perintah pengumpulan unggahan OSINT ke RabbitMQ (<code className="eg-mono">exchange: crawler</code>{' '}
-          · <code className="eg-mono">routing_key: gather</code>). Setiap pemicuan dicatat di{' '}
-          <code className="eg-mono">core.audit_logs</code> sebagai log internal.
+          Mulai proses pengumpulan data unggahan OSINT di latar belakang. Setiap aktivitas yang dijalankan akan otomatis dicatat dalam riwayat log internal.
         </p>
       </header>
 
@@ -1125,10 +1108,9 @@ export function AdminCrawlerPage() {
         <form onSubmit={handleTriggerSubmit} className="eg-admin-split-primary">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <h2 style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <Radar size={16} strokeWidth={1.75} style={{ color: 'var(--color-text-accent)' }} />
               Konfigurasi Pemicuan Crawler
             </h2>
-            <span className="eg-mono" style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+            <span style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
               AMQP · Direct Gather
             </span>
           </div>
@@ -1148,8 +1130,7 @@ export function AdminCrawlerPage() {
               <option value="instagram.com">instagram.com — Scraper aktif terdaftar</option>
             </select>
             <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
-              Hanya target dengan modul scraper terdaftar di <code className="eg-mono">services/crawler</code>{' '}
-              yang dapat dipicu.
+              "Sistem hanya dapat memproses target dari platform yang telah terintegrasi (saat ini terbatas pada Instagram).
             </div>
           </div>
 
@@ -1160,7 +1141,7 @@ export function AdminCrawlerPage() {
                 Daftar Tag / Hashtag Target
               </label>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                <span className="eg-mono" style={{ fontSize: 11.5, color: 'var(--color-text-secondary)' }}>
+                <span style={{ fontSize: 11.5, color: 'var(--color-text-secondary)' }}>
                   {tags.length} / {MAX_CRAWLER_TAGS} tag
                 </span>
                 {tags.length > 0 && (
@@ -1239,7 +1220,6 @@ export function AdminCrawlerPage() {
                   outline: 'none',
                   background: 'transparent',
                   color: 'var(--color-text-primary)',
-                  fontFamily: 'var(--eg-font-mono)',
                   fontSize: 13,
                   padding: '3px 2px',
                 }}
@@ -1275,7 +1255,7 @@ export function AdminCrawlerPage() {
               <label htmlFor="crawler-note-input" style={{ fontSize: 13, fontWeight: 600 }}>
                 Catatan Operasional (Opsional)
               </label>
-              <span className="eg-mono" style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+              <span style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
                 {note.length} / 200
               </span>
             </div>
@@ -1301,7 +1281,6 @@ export function AdminCrawlerPage() {
             }}
           >
             <div
-              className="eg-mono"
               style={{
                 padding: '7px 12px',
                 borderBottom: '1px solid var(--color-border)',
@@ -1316,9 +1295,9 @@ export function AdminCrawlerPage() {
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Terminal size={13} strokeWidth={1.75} />
-                <span>PRATINJAU PAYLOAD AMQP</span>
+                <span></span>
               </span>
-              <span>exchange: crawler · routing_key: gather</span>
+              <span>Pratinjau RMQ</span>
             </div>
             <pre
               className="eg-mono"
@@ -1448,10 +1427,10 @@ export function AdminCrawlerPage() {
                 <Clock size={16} strokeWidth={1.75} style={{ color: 'var(--color-text-accent)' }} />
                 Riwayat Pemicuan
               </h2>
-              <div className="eg-mono" style={{ fontSize: 11.5, color: 'var(--color-text-muted)', marginTop: 2 }}>
+              <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)', marginTop: 2 }}>
                 {historyLoading && history.length === 0
                   ? 'Memuat riwayat...'
-                  : `${history.length} catatan terakhir (CRAWLER_TRIGGERED)`}
+                  : `${history.length} catatan terakhir`}
               </div>
             </div>
 
@@ -1551,7 +1530,7 @@ export function AdminCrawlerPage() {
               </div>
               <div style={{ fontSize: 12.5, maxWidth: '38ch' }}>
                 Tambahkan tag di panel kiri lalu klik <strong>Jalankan Crawler</strong> untuk
-                mengirim tugas pertama ke antrean RabbitMQ.
+                mengirim tugas pertama ke antrean Crawler.
               </div>
             </div>
           ) : (

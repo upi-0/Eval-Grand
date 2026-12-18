@@ -359,21 +359,6 @@ export function AdminShell() {
               <BrandLogo inverted height={22} />
             </Link>
           </div>
-          <span
-            className="eg-mono"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              fontSize: 11,
-              fontWeight: 600,
-              color: '#64C3C1',
-              letterSpacing: '0.04em',
-            }}
-          >
-            <KeyRound size={12} strokeWidth={1.75} />
-            ADMIN SISTEM
-          </span>
         </div>
       </header>
 
@@ -396,30 +381,15 @@ export function AdminShell() {
         <div
           style={{
             padding: '18px 16px 16px',
-            borderBottom: '1px solid #233352',
+            borderBottom: '1px solid #2333525e',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
           }}
         >
           <Link to="/admin" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
-            <BrandLogo inverted height={24} />
+            <BrandLogo height={24} />
           </Link>
-          <div
-            className="eg-mono"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11,
-              fontWeight: 600,
-              letterSpacing: '0.06em',
-              color: '#64C3C1',
-            }}
-          >
-            <KeyRound size={13} strokeWidth={1.75} />
-            <span>ADMIN SISTEM</span>
-          </div>
         </div>
 
         {/* Vertical Navigation Rail */}
@@ -433,7 +403,6 @@ export function AdminShell() {
           }}
         >
           <div
-            className="eg-mono"
             style={{
               padding: '0 16px 6px',
               fontSize: 10.5,
@@ -459,7 +428,7 @@ export function AdminShell() {
         <div
           style={{
             marginTop: 'auto',
-            borderTop: '1px solid #233352',
+            borderTop: '1px solid #2333525e',
             padding: '14px 14px 16px',
             display: 'flex',
             flexDirection: 'column',
@@ -471,28 +440,11 @@ export function AdminShell() {
             <ArrowUpRight size={14} strokeWidth={1.75} style={{ color: '#8395B2' }} />
           </Link>
 
-          <button
-            type="button"
-            onClick={toggleAppearance}
-            className="eg-admin-sidebar-action"
-            aria-label={appearance === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              {appearance === 'light' ? (
-                <Moon size={14} strokeWidth={1.75} />
-              ) : (
-                <Sun size={14} strokeWidth={1.75} />
-              )}
-              <span>{appearance === 'light' ? 'Mode Gelap' : 'Mode Terang'}</span>
-            </span>
-          </button>
-
           {user && (
             <div
               style={{
                 marginTop: 4,
                 paddingTop: 10,
-                borderTop: '1px solid #233352',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
@@ -504,27 +456,13 @@ export function AdminShell() {
                     style={{
                       fontSize: 12.5,
                       fontWeight: 600,
-                      color: '#EEF3FA',
+                      color: '#1e3872',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
                     }}
                   >
                     {user.display_label}
-                  </span>
-                  <span
-                    className="eg-mono"
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      padding: '1px 5px',
-                      borderRadius: 'var(--radius-inner)',
-                      background: 'rgba(232, 185, 49, 0.2)',
-                      color: '#F2C94C',
-                      flexShrink: 0,
-                    }}
-                  >
-                    ADMIN
                   </span>
                 </div>
                 <span
