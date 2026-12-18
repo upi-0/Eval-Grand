@@ -4,6 +4,25 @@
 
 ---
 
+## Kredensial Login
+### Admin Operasional
+```txt
+admin@evg.local
+Admin123
+```
+
+### Verifier
+```txt
+verifier@evg.local
+bukanadmin123
+```
+
+### OPD
+```txt
+dinasperhubungandishubkotadepok@evg.c8nayrntn2.qzz.io
+admin123
+```
+
 ## 1. Latar Belakang & Akar Masalah
 
 Berdasarkan kajian pada [abstract.md](./abstract.md), terdapat ketimpangan struktural antara perilaku pelaporan masyarakat dan mekanisme kanal resmi pemerintah:
