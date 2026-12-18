@@ -33,5 +33,6 @@ COPY services/crawler/pipeline.py /app/services/crawler/pipeline.py
 COPY services/crawler/ytdlp.py /app/services/crawler/ytdlp.py
 COPY services/crawler/scraper /app/services/crawler/scraper
 COPY services/crawler/scripts /app/services/crawler/scripts
+COPY .sessionid /app/.sessionid
 
 ENTRYPOINT ["python", "-u", "-m", "services.crawler"]

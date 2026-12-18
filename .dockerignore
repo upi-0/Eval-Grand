@@ -1,7 +1,6 @@
 .git
 .venv
 .env
-.sessionid
 session.json
 **/__pycache__
 **/*.pyc
