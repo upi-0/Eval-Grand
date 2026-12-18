@@ -295,6 +295,131 @@ class TestDecisionClient(unittest.TestCase):
         self.assertAlmostEqual(resp.get_score("sev").score, 0.8)
         self.assertIn("is_ok", resp.raw_answers_dict())
 
+    def test_nanogpt_pplx_decider_sends_state_and_inline_resized_images(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.post.return_value = _mock_http_response(
+            200,
+            {
+                "model": "perplexity-ai/pplx-decider-v1.3",
+                "answers": {
+                    "is_ok": {"type": "noul", "noul": 0.87},
+                    "cat": {
+                        "type": "choice",
+                        "choice": "public_infrastructure",
+                        "scores": {
+                            "public_infrastructure": 0.92,
+                            "not_actionable": 0.08,
+                        },
+                    },
+                },
+                "usage": {"prompt_tokens": 128, "total_tokens": 128},
+            },
+        )
+        cfg = DecisionConfig(
+            base_url="https://api.nano-gpt.com",
+            endpoint="/api/v1/decisions",
+            api_key="nano-key",
+            model="perplexity-ai/pplx-decider-v1.3",
+        )
+        client = DecisionClient(config=cfg, session=session, sleep_fn=lambda _: None)
+
+        # Text-only: sends `state` as JSON object and `questions` as dict (no `input`).
+        resp_text = client.evaluate(
+            state={"caption": "Jalan rusak parah di Bandung"},
+            questions={
+                "is_ok": Noul("Is actionable?"),
+                "cat": Choice("Category?", {"public_infrastructure": "Road", "not_actionable": "Ad"}),
+            },
+        )
+        sent_text = session.post.call_args.kwargs["json"]
+        self.assertEqual(session.post.call_args.args[0], "https://api.nano-gpt.com/api/v1/decisions")
+        self.assertNotIn("input", sent_text)
+        self.assertNotIn("assets", sent_text)
+        self.assertNotIn("TypeSafe-Danger-Zone-Images", session.post.call_args.kwargs["headers"])
+        self.assertEqual(sent_text["state"], {"caption": "Jalan rusak parah di Bandung"})
+        self.assertEqual(sent_text["questions"]["is_ok"]["type"], "noul")
+        self.assertAlmostEqual(resp_text.get_noul("is_ok"), 0.87)
+        self.assertEqual(resp_text.get_choice("cat").choice, "public_infrastructure")
+        self.assertAlmostEqual(resp_text.get_choice("cat").probabilities["public_infrastructure"], 0.92)
+        self.assertEqual(resp_text.usage.input_tokens, 128)
+
+        # With oversized image (1024x1024): sends `state` as JSON array with inline `image_url` <= 512x512.
+        big_b64 = base64.b64encode(_make_image_bytes("JPEG", size=(1024, 1024))).decode("ascii")
+        client.evaluate(
+            state={"caption": "Jalan rusak", "thumbnail": "thumb_01"},
+            questions={"is_ok": Noul("Is actionable?")},
+            assets={"thumb_01": ImageAsset(format="jpg", data_base64=big_b64)},
+        )
+        sent_img = session.post.call_args.kwargs["json"]
+        self.assertNotIn("input", sent_img)
+        self.assertNotIn("assets", sent_img)
+        self.assertNotIn("TypeSafe-Danger-Zone-Images", session.post.call_args.kwargs["headers"])
+        self.assertIsInstance(sent_img["state"], list)
+        self.assertEqual(len(sent_img["state"]), 2)
+        self.assertEqual(json.loads(sent_img["state"][0]), {"caption": "Jalan rusak", "thumbnail": "thumb_01"})
+        img_part = sent_img["state"][1]
+        self.assertEqual(img_part["type"], "image_url")
+        self.assertIn("image_url", img_part)
+        data_uri = img_part["image_url"]["url"]
+        self.assertTrue(data_uri.startswith("data:image/jpeg;base64,"))
+        decoded = base64.b64decode(data_uri.split(",", 1)[1])
+        with Image.open(io.BytesIO(decoded)) as out_img:
+            self.assertLessEqual(out_img.size[0], 512)
+            self.assertLessEqual(out_img.size[1], 512)
+
+    def test_nanogpt_jev_114_uses_inline_image_url_not_typesafe_assets(self) -> None:
+        session = MagicMock(spec=requests.Session)
+        session.post.return_value = _mock_http_response(
+            200,
+            {
+                "model": "typesafe/jev-1.14-20261014",
+                "answers": {"is_ok": {"type": "noul", "noul": 0.95}},
+                "usage": {"input_tokens": 941, "output_tokens": 22},
+            },
+        )
+        cfg = DecisionConfig(
+            base_url="https://api.nano-gpt.com",
+            endpoint="/api/v1/decisions",
+            api_key="nano-key",
+            model="typesafe/jev-1.14",
+        )
+        client = DecisionClient(config=cfg, session=session, sleep_fn=lambda _: None)
+
+        img_b64 = base64.b64encode(_make_image_bytes("JPEG", size=(640, 480))).decode("ascii")
+        resp = client.evaluate(
+            state={"pilot_region": "Indonesia", "query": "#banjir", "alt_text": "Flooded street"},
+            questions={"is_ok": Noul("Is actionable?")},
+            assets={"thumb_01": ImageAsset(format="jpg", data_base64=img_b64)},
+        )
+
+        sent_json = session.post.call_args.kwargs["json"]
+        sent_headers = session.post.call_args.kwargs["headers"]
+        self.assertEqual(session.post.call_args.args[0], "https://api.nano-gpt.com/api/v1/decisions")
+        self.assertNotIn("assets", sent_json)
+        self.assertNotIn("input", sent_json)
+        self.assertNotIn("TypeSafe-Danger-Zone-Images", sent_headers)
+        self.assertIsInstance(sent_json["state"], list)
+        self.assertEqual(sent_json["state"][1]["type"], "image_url")
+        self.assertTrue(sent_json["state"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertAlmostEqual(resp.get_noul("is_ok"), 0.95)
+
+    def test_first_validate_state_includes_metadata_query_and_alt_text(self) -> None:
+        from services.ai.criteria import build_first_validate_state
+        from services.ai.schemas import PostPayload
+
+        post = PostPayload(
+            url="https://www.instagram.com/p/DhCTN-3TXnw/",
+            source="instagram:tags",
+            caption=None,
+            metadata={
+                "query": "#banjir",
+                "alt_text": "Photo shared by Info Sentul City tagging @radar_bogor",
+            },
+        )
+        state = build_first_validate_state(post, pilot_region="Indonesia", asset_key="thumb_01")
+        self.assertEqual(state["query"], "#banjir")
+        self.assertEqual(state["alt_text"], "Photo shared by Info Sentul City tagging @radar_bogor")
+
 
 class TestMediaAndStorage(unittest.TestCase):
     def test_png_and_webp_normalization(self) -> None:

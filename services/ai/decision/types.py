@@ -166,11 +166,15 @@ def _parse_answer(raw_answer: Any) -> Answer:
 
     ans_type = (raw_answer.get("type") or "").strip().lower()
 
-    if ans_type == "noul" or (not ans_type and "noul" in raw_answer):
-        return NoulAnswer(
-            noul=float(raw_answer["noul"]),
-            raw=raw_answer,
-        )
+    if ans_type in ("noul", "yes_no") or (not ans_type and "noul" in raw_answer):
+        val = raw_answer.get("noul")
+        if val is None:
+            val = raw_answer.get("probability")
+        if val is not None:
+            return NoulAnswer(
+                noul=float(val),
+                raw=raw_answer,
+            )
 
     if ans_type == "predicate" or (not ans_type and "probability" in raw_answer):
         return NoulAnswer(
@@ -179,7 +183,7 @@ def _parse_answer(raw_answer: Any) -> Answer:
         )
 
     if ans_type == "choice" or (not ans_type and "choice" in raw_answer):
-        raw_probs = raw_answer.get("probabilities") or {}
+        raw_probs = raw_answer.get("probabilities") or raw_answer.get("scores") or {}
         if isinstance(raw_probs, list):
             probs = {
                 str(item["value"]): float(item["probability"])
@@ -294,8 +298,16 @@ class DecisionResponse:
                 parsed_answers[key] = _parse_answer(item)
         raw_usage = payload.get("usage") or {}
         usage = DecisionUsage(
-            input_tokens=int(raw_usage.get("input_tokens") or 0),
-            output_tokens=int(raw_usage.get("output_tokens") or 0),
+            input_tokens=int(
+                raw_usage.get("input_tokens")
+                or raw_usage.get("prompt_tokens")
+                or 0
+            ),
+            output_tokens=int(
+                raw_usage.get("output_tokens")
+                or raw_usage.get("completion_tokens")
+                or 0
+            ),
         )
         return cls(
             id=payload.get("id") or payload.get("request_id"),

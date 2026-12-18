@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import base64
+import io
 import json
 import time
 from collections.abc import Callable, Mapping
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import requests
+from PIL import Image, UnidentifiedImageError
 
 from ..config import DecisionConfig
 from .types import (
@@ -22,6 +25,8 @@ from .types import (
 )
 
 _TRANSIENT_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
+_INLINE_IMAGE_MAX_SIDE = 512
+_INLINE_IMAGE_MAX_B64_CHARS = 240_000
 
 
 class DecisionAPIError(Exception):
@@ -79,12 +84,102 @@ class DecisionClient:
             return base
         return f"{base}/{rel}"
 
-    def _uses_openai_decisions_format(self, endpoint: str) -> bool:
+    def _resolve_api_format(
+        self, endpoint: str
+    ) -> Literal["typesafe", "state_inline_images", "openai"]:
         endpoint_lower = endpoint.rstrip("/").lower()
-        if endpoint_lower.endswith("/v1/systemone") or endpoint_lower.endswith("/api/alpha/decisions"):
-            return False
         model_lower = (self.config.model or "").strip().lower()
-        return endpoint_lower.endswith("/decisions") and "jev" not in model_lower
+
+        if "nano-gpt.com" in endpoint_lower or "perplexity.ai" in endpoint_lower:
+            return "state_inline_images"
+
+        if (
+            endpoint_lower.endswith("/v1/systemone")
+            or endpoint_lower.endswith("/api/alpha/decisions")
+            or "jev" in model_lower
+        ):
+            return "typesafe"
+
+        if "pplx-decider" in model_lower or "clef" in model_lower:
+            return "state_inline_images"
+
+        if endpoint_lower.endswith("/decisions"):
+            return "openai"
+
+        return "typesafe"
+
+    def _uses_openai_decisions_format(self, endpoint: str) -> bool:
+        return self._resolve_api_format(endpoint) == "openai"
+
+    @staticmethod
+    def _fit_inline_image_data_uri(data_uri: str) -> str:
+        """Ensure inline base64 data URI fits NanoGPT's 512x512 px & 240k char limits."""
+        if not data_uri.startswith("data:") or ";base64," not in data_uri:
+            return data_uri
+        header, b64_payload = data_uri.split(";base64,", 1)
+        mime = header[5:].strip().lower() or "image/jpeg"
+        try:
+            raw_bytes = base64.b64decode(b64_payload, validate=True)
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                w, h = img.size
+                needs_resize = w > _INLINE_IMAGE_MAX_SIDE or h > _INLINE_IMAGE_MAX_SIDE
+                needs_reencode = needs_resize or len(b64_payload) > _INLINE_IMAGE_MAX_B64_CHARS
+                if not needs_reencode:
+                    return data_uri
+
+                work = img
+                if needs_resize:
+                    scale = min(_INLINE_IMAGE_MAX_SIDE / w, _INLINE_IMAGE_MAX_SIDE / h)
+                    new_w = max(1, min(_INLINE_IMAGE_MAX_SIDE, int(round(w * scale))))
+                    new_h = max(1, min(_INLINE_IMAGE_MAX_SIDE, int(round(h * scale))))
+                    work = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+
+                out_mime = mime
+                if out_mime == "image/png":
+                    buf = io.BytesIO()
+                    work.save(buf, format="PNG")
+                    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+                    if len(encoded) <= _INLINE_IMAGE_MAX_B64_CHARS:
+                        return f"data:image/png;base64,{encoded}"
+
+                rgb = work if work.mode == "RGB" else work.convert("RGB")
+                for quality in (85, 70, 55, 40):
+                    buf = io.BytesIO()
+                    rgb.save(buf, format="JPEG", quality=quality)
+                    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+                    if len(encoded) <= _INLINE_IMAGE_MAX_B64_CHARS:
+                        return f"data:image/jpeg;base64,{encoded}"
+                return f"data:image/jpeg;base64,{encoded}"
+        except (ValueError, UnidentifiedImageError, OSError):
+            return data_uri
+
+    @classmethod
+    def _serialize_state_image_part(
+        cls, asset: ImageAsset | dict[str, Any]
+    ) -> dict[str, Any]:
+        if isinstance(asset, ImageAsset):
+            data_uri = asset.to_data_uri()
+        else:
+            raw = dict(asset)
+            if isinstance(raw.get("image_url"), dict) and raw["image_url"].get("url"):
+                data_uri = str(raw["image_url"]["url"])
+            elif isinstance(raw.get("image_url"), str):
+                data_uri = raw["image_url"]
+            else:
+                fmt = str(raw.get("format") or "jpg").lower()
+                if fmt not in ("png", "jpg", "jpeg"):
+                    fmt = "jpg"
+                data_uri = ImageAsset(
+                    format=fmt,  # type: ignore[arg-type]
+                    data_base64=str(raw.get("data_base64") or ""),
+                ).to_data_uri()
+
+        return {
+            "type": "image_url",
+            "image_url": {
+                "url": cls._fit_inline_image_data_uri(data_uri),
+            },
+        }
 
     @staticmethod
     def _serialize_input_image(asset: ImageAsset | dict[str, Any]) -> dict[str, Any]:
@@ -157,18 +252,20 @@ class DecisionClient:
             )
 
         endpoint = self._resolve_endpoint()
-        openai_mode = (
-            self._uses_openai_decisions_format(endpoint)
-            if use_openai_format is None
-            else use_openai_format
-        )
+        if use_openai_format is True:
+            api_format: Literal["typesafe", "state_inline_images", "openai"] = "openai"
+        elif use_openai_format is False:
+            resolved = self._resolve_api_format(endpoint)
+            api_format = "typesafe" if resolved == "openai" else resolved
+        else:
+            api_format = self._resolve_api_format(endpoint)
 
         headers = {
             "Authorization": f"Bearer {self.config.api_key}",
             "Content-Type": "application/json",
         }
 
-        if openai_mode:
+        if api_format == "openai":
             state_text = (
                 state
                 if isinstance(state, str)
@@ -188,6 +285,29 @@ class DecisionClient:
                     self._serialize_openai_question(key, q)
                     for key, q in questions.items()
                 ],
+            }
+        elif api_format == "state_inline_images":
+            serialized_questions = {
+                key: (q.to_dict() if hasattr(q, "to_dict") else dict(q))
+                for key, q in questions.items()
+            }
+
+            if assets:
+                if isinstance(state, list):
+                    state_payload: Any = list(state)
+                elif isinstance(state, str):
+                    state_payload = [state]
+                else:
+                    state_payload = [json.dumps(state, ensure_ascii=False)]
+                for asset in assets.values():
+                    state_payload.append(self._serialize_state_image_part(asset))
+            else:
+                state_payload = state
+
+            payload = {
+                "model": self.config.model,
+                "state": state_payload,
+                "questions": serialized_questions,
             }
         else:
             serialized_questions = {

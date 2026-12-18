@@ -113,6 +113,14 @@ def build_first_validate_state(
     if post.followed_tags:
         state["followed_tags"] = post.followed_tags
 
+    metadata = post.metadata or {}
+    meta_query = metadata.get("query")
+    if isinstance(meta_query, str) and meta_query.strip():
+        state["query"] = meta_query.strip()
+    meta_alt_text = metadata.get("alt_text")
+    if isinstance(meta_alt_text, str) and meta_alt_text.strip():
+        state["alt_text"] = meta_alt_text.strip()
+
     caption = (post.caption or "").strip()
     if caption:
         state["caption"] = caption
@@ -133,7 +141,7 @@ def build_first_validate_questions(
     if has_caption and has_thumbnail:
         questions["thumbnail_matches_caption"] = Noul(
             instructions=(
-                "Does the image referenced in `thumbnail` visually match or support "
+                "Does the attached thumbnail image visually match or support "
                 "the event, condition, or complaint described in `caption`?"
             )
         )
@@ -141,10 +149,10 @@ def build_first_validate_questions(
     if has_thumbnail:
         questions["thumbnail_actionable"] = Noul(
             instructions=(
-                # "Does the image referenced in `thumbnail` depict a real public "
-                # "infrastructure hazard, public service failure, or alleged official/legal "
-                # f"violation relevant for follow-up in {pilot_region} (not an ad, meme, or unrelated selfie)?"
-                f"Does the image referenced in `thumbnail` located in {pilot_region} (not an ad, meme, or unrelated selfie)?"
+                "Does the attached thumbnail image depict a real public "
+                "infrastructure hazard, public service failure, or alleged official/legal "
+                f"violation relevant for follow-up in {pilot_region} (not an ad, meme, "
+                "generic warning poster, or unrelated selfie)?"
             )
         )
 
