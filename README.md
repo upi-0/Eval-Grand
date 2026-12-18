@@ -96,17 +96,6 @@ Berdasarkan kajian pada [abstract.md](./abstract.md), terdapat ketimpangan struk
     1. **Tambah Bukti:** Mengirim foto/lokasi/kronologi tambahan (tetap melewati pipeline AI Validation & PII Redaction).
     2. **Sanggah Penyelesaian:** Mengajukan sanggahan terstruktur apabila instansi mengklaim laporan *"Selesai"* padahal kondisi di lapangan belum tertangani.
 
-### Pilar 4: Record (`Government Reaction & AI Audit`)
-1. **Public SLA Clock & Auto-Escalation:**
-   - Setiap laporan memiliki batas waktu respon (*Service Level Agreement*) sesuai tingkat urgensi kategorinya.
-   - Jika instansi melewati batas SLA tanpa respon, status otomatis berubah menjadi **`Overdue / Unanswered`**, tercatat di **Scorecard Akuntabilitas Publik Instansi**, dan memicu notifikasi eskalasi ke atasan OPD/pimpinan daerah.
-2. **AI Reaction Quality Audit:**
-   - AI menilai substansi balasan instansi di forum untuk mencegah praktik *"asal balas demi menggugurkan timer SLA"*.
-   - Balasan normatif/template (mis. *"Terima kasih, laporan sudah kami terima dan akan dikoordinasikan"*) ditandai sebagai **`Respon Normatif — Butuh Rencana Aksi`**, bukan respon substantif, hingga instansi mencantumkan tindakan nyata, jadwal pengerjaan, atau PIC.
-3. **Proof-of-Action & *Due Process* Exception:**
-   - Untuk menutup kasus Layanan Publik menjadi **`Selesai`**, instansi wajib melampirkan bukti penyelesaian (mis. foto perbaikan/berita acara).
-   - Khusus kasus **Sensitif/Hukum**, instansi tidak diwajibkan membuka detail materi penyidikan ke publik; cukup menampilkan status prosedural terverifikasi (mis. *"Dalam Penyelidikan — No. Reg X"*) agar prinsip *due process of law* tetap terjaga.
-
 ---
 
 ## 4. Rencana Demo Hackathon (3-Act Live Demo)
