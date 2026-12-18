@@ -48,6 +48,7 @@ export default [
   route('admin', 'routes/admin.layout.tsx', [
     index('routes/admin.authorities.tsx'),
     route('crawler', 'routes/admin.crawler.tsx'),
+    route('audit', 'routes/admin.audit.tsx'),
   ]),
 
   // Zone 5: Auth & Catch-all Utility

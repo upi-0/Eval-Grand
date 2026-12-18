@@ -5,9 +5,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ClipboardCheck,
   ExternalLink,
   Eye,
+  FileSearch,
   Save,
+  Search,
   ShieldAlert,
 } from 'lucide-react';
 import { CategoryPill } from '../../components/civic/CategoryPill';
@@ -22,9 +25,13 @@ import type {
   VerifierQueueItem,
 } from '../../types/api';
 
+type QueueTierFilter = 'all' | 'sensitive_legal' | 'public_service' | 'needs_evidence';
+type ContributionFilter = 'all' | 'pending' | 'dispute' | 'evidence';
+
 export function VerifierQueuePage() {
   const [items, setItems] = useState<VerifierQueueItem[]>([]);
-  const [tierFilter, setTierFilter] = useState('');
+  const [tierFilter, setTierFilter] = useState<QueueTierFilter>('all');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,52 +56,157 @@ export function VerifierQueuePage() {
     void loadQueue();
   }, [loadQueue]);
 
+  const stats = useMemo(() => {
+    let sensitiveLegal = 0;
+    let publicService = 0;
+    let needsEvidence = 0;
+    for (const item of items) {
+      if (item.sensitivityTier === 'sensitive_legal') sensitiveLegal += 1;
+      else if (item.sensitivityTier === 'public_service') publicService += 1;
+      else if (item.sensitivityTier === 'needs_evidence') needsEvidence += 1;
+    }
+    return {
+      total: items.length,
+      sensitiveLegal,
+      publicService,
+      needsEvidence,
+    };
+  }, [items]);
+
   const queue = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return items
-      .filter((c) => !tierFilter || c.sensitivityTier === tierFilter)
+      .filter((c) => {
+        if (tierFilter !== 'all' && c.sensitivityTier !== tierFilter) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          c.publicId.toLowerCase().includes(q) ||
+          (c.location?.regency_display || '').toLowerCase().includes(q) ||
+          (c.location?.provinsi || '').toLowerCase().includes(q) ||
+          (c.location?.kecamatan || '').toLowerCase().includes(q) ||
+          (c.jalan || '').toLowerCase().includes(q) ||
+          (c.decisionReason || '').toLowerCase().includes(q)
+        );
+      })
       .sort((a, b) => Number(b.priorityScore) - Number(a.priorityScore));
-  }, [items, tierFilter]);
+  }, [items, tierFilter, search]);
+
+  const hasActiveFilters = search.trim().length > 0 || tierFilter !== 'all';
+
+  const resetFilters = () => {
+    setSearch('');
+    setTierFilter('all');
+  };
 
   return (
-    <div className="eg-container-wide" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div
+    <div style={{ maxWidth: 1280, display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Editorial Masthead */}
+      <header
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 12,
+          alignItems: 'flex-end',
+          gap: 14,
         }}
       >
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800 }}>Antrean Moderasi Tiered Confidence Gate</h1>
-          <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="eg-dual-bar" aria-hidden="true">
+            <span className="eg-dual-bar-teal" />
+            <span className="eg-dual-bar-amber" />
+          </div>
+          <div
+            className="eg-mono"
+            style={{
+              fontSize: 11.5,
+              fontWeight: 600,
+              letterSpacing: '0.06em',
+              color: 'var(--eg-teal-ink)',
+            }}
+          >
+            KONSOL VERIFIKATOR · ANTREAN GATE
+          </div>
+          <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+            Antrean Moderasi Tiered Confidence Gate
+          </h1>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13.5,
+              color: 'var(--color-text-secondary)',
+              maxWidth: '68ch',
+            }}
+          >
             Laporan sensitif/hukum dan kasus dengan confidence abu-abu yang ditahan sebelum publikasi.
+            Tinjau bukti mentah, samarkan PII, dan tetapkan keputusan gate secara teraudit.
+          </p>
+        </div>
+
+        <Button
+          label={loading ? 'Memuat...' : 'Muat Ulang'}
+          variant="secondary"
+          size="sm"
+          isDisabled={loading}
+          onClick={() => void loadQueue()}
+        />
+      </header>
+
+      {/* Flush 4-Cell Hairline KPI Strip */}
+      <section aria-label="Ringkasan Antrean Moderasi" className="eg-kpi-strip-4">
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Total Antrean
+          </div>
+          <div className="eg-mono" style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+            {loading && items.length === 0 ? '—' : stats.total}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select
-            className="eg-select"
-            style={{ width: 'auto' }}
-            value={tierFilter}
-            onChange={(e) => setTierFilter(e.target.value)}
-            aria-label="Filter tier sensitivitas"
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Sensitive / Due Process
+          </div>
+          <div
+            className="eg-mono"
+            style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: 'var(--eg-info-ink)' }}
           >
-            <option value="">Semua Sensitivity Tier</option>
-            <option value="sensitive_legal">sensitive_legal (Due Process)</option>
-            <option value="public_service">public_service (Medium Confidence)</option>
-            <option value="needs_evidence">needs_evidence</option>
-          </select>
-          <Button
-            label={loading ? 'Memuat...' : 'Muat Ulang'}
-            variant="secondary"
-            size="sm"
-            disabled={loading}
-            onClick={() => void loadQueue()}
-          />
+            {loading && items.length === 0 ? '—' : stats.sensitiveLegal}
+          </div>
         </div>
-      </div>
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Public Service
+          </div>
+          <div
+            className="eg-mono"
+            style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: 'var(--eg-teal-ink)' }}
+          >
+            {loading && items.length === 0 ? '—' : stats.publicService}
+          </div>
+        </div>
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Butuh Bukti
+          </div>
+          <div
+            className="eg-mono"
+            style={{
+              fontSize: 24,
+              fontWeight: 700,
+              marginTop: 4,
+              color:
+                stats.needsEvidence > 0
+                  ? 'var(--color-text-warning)'
+                  : 'var(--color-text-primary)',
+            }}
+          >
+            {loading && items.length === 0 ? '—' : stats.needsEvidence}
+          </div>
+        </div>
+      </section>
 
+      {/* Inline Error Banner with Retry */}
       {error && (
         <div
           role="alert"
@@ -105,16 +217,118 @@ export function VerifierQueuePage() {
             border: '1px solid var(--eg-error-border)',
             color: 'var(--eg-error-ink)',
             display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
             alignItems: 'center',
-            gap: 8,
+            gap: 10,
             fontSize: 13,
           }}
         >
-          <AlertTriangle size={16} strokeWidth={1.75} />
-          <span>{error}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
+            <span>{error}</span>
+          </span>
+          <Button
+            label="Coba Lagi"
+            variant="secondary"
+            size="sm"
+            isDisabled={loading}
+            onClick={() => void loadQueue()}
+          />
         </div>
       )}
 
+      {/* Flush Filter Toolbar */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, flex: 1 }}>
+          <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 380 }}>
+            <Search
+              size={15}
+              strokeWidth={1.75}
+              style={{
+                position: 'absolute',
+                left: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--color-text-muted)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              type="search"
+              className="eg-input"
+              style={{ paddingLeft: 32 }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari ID laporan, wilayah, atau alasan gate..."
+              aria-label="Cari ID laporan, wilayah, atau alasan gate"
+            />
+          </div>
+
+          <div className="eg-segmented-tabs" role="group" aria-label="Filter tier sensitivitas">
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={tierFilter === 'all'}
+              onClick={() => setTierFilter('all')}
+            >
+              <span>Semua</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.total}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={tierFilter === 'sensitive_legal'}
+              onClick={() => setTierFilter('sensitive_legal')}
+            >
+              <span>Sensitive Legal</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.sensitiveLegal}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={tierFilter === 'public_service'}
+              onClick={() => setTierFilter('public_service')}
+            >
+              <span>Public Service</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.publicService}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={tierFilter === 'needs_evidence'}
+              onClick={() => setTierFilter('needs_evidence')}
+            >
+              <span>Needs Evidence</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.needsEvidence}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="eg-mono" style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+          {loading && items.length === 0
+            ? 'Memuat antrean...'
+            : `${queue.length} / ${items.length} kasus`}
+        </div>
+      </div>
+
+      {/* Flush Institutional Ledger Table */}
       <div className="eg-table-wrap">
         <table className="eg-table eg-table-compact">
           <thead>
@@ -128,80 +342,129 @@ export function VerifierQueuePage() {
           </thead>
           <tbody>
             {loading && items.length === 0 ? (
+              <>
+                {[0, 1, 2, 3].map((rowIdx) => (
+                  <tr key={rowIdx}>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span className="eg-skeleton-bar" style={{ width: '60%', height: 13 }} />
+                        <span className="eg-skeleton-bar" style={{ width: '80%', height: 10 }} />
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span className="eg-skeleton-bar" style={{ width: '70%', height: 16 }} />
+                        <span className="eg-skeleton-bar" style={{ width: '50%', height: 10 }} />
+                      </div>
+                    </td>
+                    <td>
+                      <span className="eg-skeleton-bar" style={{ width: '90%' }} />
+                    </td>
+                    <td>
+                      <span className="eg-skeleton-bar" style={{ width: '65%' }} />
+                    </td>
+                    <td>
+                      <span className="eg-skeleton-bar" style={{ width: '75%' }} />
+                    </td>
+                  </tr>
+                ))}
+              </>
+            ) : queue.length === 0 ? (
               <tr>
-                <td colSpan={5} style={{ textAlign: 'center', padding: 24, color: 'var(--color-text-secondary)' }}>
-                  Memuat antrean verifikator...
+                <td colSpan={5} style={{ padding: '32px 16px', textAlign: 'center' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 10,
+                      color: 'var(--color-text-secondary)',
+                    }}
+                  >
+                    <FileSearch size={22} strokeWidth={1.75} style={{ color: 'var(--color-text-muted)' }} />
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--color-text-primary)' }}>
+                      {hasActiveFilters
+                        ? 'Tidak ada kasus yang sesuai dengan filter saat ini.'
+                        : 'Antrean Verifikator bersih — seluruh kasus telah diputuskan.'}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
+                      {hasActiveFilters
+                        ? 'Ubah kata kunci pencarian atau pilih semua sensitivity tier untuk melihat seluruh antrean.'
+                        : 'Laporan baru yang tertahan di Tiered Confidence Gate akan muncul di sini.'}
+                    </div>
+                    {hasActiveFilters && (
+                      <div style={{ marginTop: 2 }}>
+                        <Button
+                          label="Reset Filter"
+                          variant="secondary"
+                          size="sm"
+                          onClick={resetFilters}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </td>
               </tr>
             ) : (
-              <>
-                {queue.map((c) => {
-                  const regionLabel =
-                    c.location?.regency_display || c.location?.provinsi || '—';
-                  const subLabel = c.location?.kecamatan || c.jalan || '—';
-                  const scoreNum = Number(c.priorityScore) || 0;
-                  return (
-                    <tr key={c.id}>
-                      <td>
-                        <div className="eg-mono" style={{ fontWeight: 700, fontSize: 12 }}>
-                          {c.publicId}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                          {regionLabel} · {subLabel}
-                        </div>
-                      </td>
-                      <td>
-                        <span
-                          className="eg-mono"
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: '2px 7px',
-                            borderRadius: 'var(--radius-inner)',
-                            background:
-                              c.sensitivityTier === 'sensitive_legal'
-                                ? 'var(--eg-info-tint)'
-                                : 'var(--eg-warning-tint)',
-                            color:
-                              c.sensitivityTier === 'sensitive_legal'
-                                ? 'var(--eg-info-ink)'
-                                : 'var(--eg-warning-ink)',
-                          }}
-                        >
-                          {c.sensitivityTier}
-                        </span>
-                        <div
-                          className="eg-mono"
-                          style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 3 }}
-                        >
-                          conf: {c.confidence}
-                        </div>
-                      </td>
-                      <td style={{ maxWidth: 380, fontSize: 12.5 }}>
-                        {c.decisionReason || '—'}
-                      </td>
-                      <td>
-                        <PriorityScoreMeter score={scoreNum} compact />
-                      </td>
-                      <td>
-                        <Link
-                          to={`/verifier/review/${c.publicId}`}
-                          style={{ fontWeight: 600, fontSize: 12.5, whiteSpace: 'nowrap' }}
-                        >
-                          Tinjau OSINT →
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {queue.length === 0 && !loading && (
-                  <tr>
-                    <td colSpan={5} style={{ textAlign: 'center', padding: 24, color: 'var(--color-text-secondary)' }}>
-                      Antrean Verifikator bersih — seluruh kasus telah diputuskan.
+              queue.map((c) => {
+                const regionLabel =
+                  c.location?.regency_display || c.location?.provinsi || '—';
+                const subLabel = c.location?.kecamatan || c.jalan || '—';
+                const scoreNum = Number(c.priorityScore) || 0;
+                return (
+                  <tr key={c.id}>
+                    <td>
+                      <div className="eg-mono" style={{ fontWeight: 700, fontSize: 12 }}>
+                        {c.publicId}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                        {regionLabel} · {subLabel}
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className="eg-mono"
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          padding: '2px 7px',
+                          borderRadius: 'var(--radius-inner)',
+                          background:
+                            c.sensitivityTier === 'sensitive_legal'
+                              ? 'var(--eg-info-tint)'
+                              : 'var(--eg-warning-tint)',
+                          color:
+                            c.sensitivityTier === 'sensitive_legal'
+                              ? 'var(--eg-info-ink)'
+                              : 'var(--eg-warning-ink)',
+                        }}
+                      >
+                        {c.sensitivityTier}
+                      </span>
+                      <div
+                        className="eg-mono"
+                        style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 3 }}
+                      >
+                        conf: {c.confidence}
+                      </div>
+                    </td>
+                    <td style={{ maxWidth: 380, fontSize: 12.5 }}>
+                      {c.decisionReason || '—'}
+                    </td>
+                    <td>
+                      <PriorityScoreMeter score={scoreNum} compact />
+                    </td>
+                    <td>
+                      <Link
+                        to={`/verifier/review/${c.publicId}`}
+                        style={{ fontWeight: 600, fontSize: 12.5, whiteSpace: 'nowrap' }}
+                      >
+                        Tinjau OSINT →
+                      </Link>
                     </td>
                   </tr>
-                )}
-              </>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -267,7 +530,7 @@ export function VerifierReviewPage() {
 
   if (loading) {
     return (
-      <div className="eg-container-wide">
+      <div style={{ maxWidth: 1280, display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div className="eg-surface" style={{ padding: 24, fontSize: 13.5, color: 'var(--color-text-secondary)' }}>
           Memuat bukti mentah dan metadata OSINT...
         </div>
@@ -277,7 +540,7 @@ export function VerifierReviewPage() {
 
   if (loadError || !detail) {
     return (
-      <div className="eg-container-wide">
+      <div style={{ maxWidth: 1280, display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div className="eg-surface" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ color: 'var(--eg-error-ink)', fontWeight: 700 }}>
             {loadError || 'Kasus tidak ditemukan.'}
@@ -361,14 +624,46 @@ export function VerifierReviewPage() {
   };
 
   return (
-    <div className="eg-container-wide" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Link
-        to="/verifier"
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600 }}
-      >
-        <ArrowLeft size={14} strokeWidth={1.75} />
-        Kembali ke Antrean Gate
-      </Link>
+    <div style={{ maxWidth: 1280, display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Editorial Masthead */}
+      <header style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <Link
+          to="/verifier"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600 }}
+        >
+          <ArrowLeft size={14} strokeWidth={1.75} />
+          Kembali ke Antrean Gate
+        </Link>
+        <div className="eg-dual-bar" aria-hidden="true">
+          <span className="eg-dual-bar-teal" />
+          <span className="eg-dual-bar-amber" />
+        </div>
+        <div
+          className="eg-mono"
+          style={{
+            fontSize: 11.5,
+            fontWeight: 600,
+            letterSpacing: '0.06em',
+            color: 'var(--eg-teal-ink)',
+          }}
+        >
+          KONSOL VERIFIKATOR · TINJAUAN OSINT · {report.publicId}
+        </div>
+        <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+          Tinjauan OSINT &amp; Redaksi PII
+        </h1>
+        <p
+          style={{
+            margin: 0,
+            fontSize: 13.5,
+            color: 'var(--color-text-secondary)',
+            maxWidth: '68ch',
+          }}
+        >
+          Verifikasi bukti mentah dan transkrip OCR, pastikan seluruh PII telah disamarkan, lalu
+          tetapkan keputusan moderasi yang tercatat permanen di Audit Log.
+        </p>
+      </header>
 
       <div className="eg-verifier-split">
         {/* Left Pane: Raw Intakes, OCR Frames & Telemetry */}
@@ -494,7 +789,7 @@ export function VerifierReviewPage() {
               label={savingEdits ? 'Menyimpan...' : 'Simpan Perubahan'}
               variant="secondary"
               size="sm"
-              disabled={savingEdits || submittingDecision || !dirty}
+              isDisabled={savingEdits || submittingDecision || !dirty}
               onClick={() => void handleSaveEdits()}
             />
           </div>
@@ -672,21 +967,21 @@ export function VerifierReviewPage() {
                 label={submittingDecision ? 'Memproses...' : 'Setujui & Terbitkan (auto_publish)'}
                 variant="primary"
                 size="md"
-                disabled={submittingDecision || savingEdits}
+                isDisabled={submittingDecision || savingEdits}
                 onClick={() => void handleDecision('approve')}
               />
               <Button
                 label="Pindahkan ke Butuh Bukti (needs_more_evidence)"
                 variant="secondary"
                 size="md"
-                disabled={submittingDecision || savingEdits}
+                isDisabled={submittingDecision || savingEdits}
                 onClick={() => void handleDecision('hold')}
               />
               <Button
                 label="Tolak Laporan (reject)"
                 variant="destructive"
                 size="md"
-                disabled={submittingDecision || savingEdits}
+                isDisabled={submittingDecision || savingEdits}
                 onClick={() => void handleDecision('reject')}
               />
             </div>
@@ -701,6 +996,8 @@ export function VerifierContributionsPage() {
   const [items, setItems] = useState<VerifierContributionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<ContributionFilter>('all');
   const [reasonById, setReasonById] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{ ok: boolean; text: string } | null>(null);
@@ -723,6 +1020,46 @@ export function VerifierContributionsPage() {
   useEffect(() => {
     void loadContributions();
   }, [loadContributions]);
+
+  const stats = useMemo(() => {
+    let pending = 0;
+    let dispute = 0;
+    let evidence = 0;
+    for (const item of items) {
+      if (item.status === 'pending') pending += 1;
+      if (item.type === 'dispute') dispute += 1;
+      else evidence += 1;
+    }
+    return {
+      total: items.length,
+      pending,
+      dispute,
+      evidence,
+    };
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((c) => {
+      if (filter === 'pending' && c.status !== 'pending') return false;
+      if (filter === 'dispute' && c.type !== 'dispute') return false;
+      if (filter === 'evidence' && c.type === 'dispute') return false;
+      if (!q) return true;
+      return (
+        (c.report_public_id || c.reportId).toLowerCase().includes(q) ||
+        c.note.toLowerCase().includes(q) ||
+        (c.jalanLandmark || '').toLowerCase().includes(q) ||
+        (c.attachmentLabel || '').toLowerCase().includes(q)
+      );
+    });
+  }, [items, filter, search]);
+
+  const hasActiveFilters = search.trim().length > 0 || filter !== 'all';
+
+  const resetFilters = () => {
+    setSearch('');
+    setFilter('all');
+  };
 
   const handleDecision = async (
     contribution: VerifierContributionItem,
@@ -774,31 +1111,115 @@ export function VerifierContributionsPage() {
   };
 
   return (
-    <div className="eg-container-wide" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div
+    <div style={{ maxWidth: 1280, display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Editorial Masthead */}
+      <header
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 10,
+          justifyContent: 'space-between',
+          alignItems: 'flex-end',
+          gap: 14,
         }}
       >
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800 }}>Moderasi Kontribusi &amp; Sanggahan Warga</h1>
-          <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
-            Tinjau bukti tambahan dan sanggahan penyelesaian sebelum masuk ke thread publik atau membuka
-            ulang SLA.
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="eg-dual-bar" aria-hidden="true">
+            <span className="eg-dual-bar-teal" />
+            <span className="eg-dual-bar-amber" />
           </div>
+          <div
+            className="eg-mono"
+            style={{
+              fontSize: 11.5,
+              fontWeight: 600,
+              letterSpacing: '0.06em',
+              color: 'var(--eg-teal-ink)',
+            }}
+          >
+            KONSOL VERIFIKATOR · KONTRIBUSI &amp; SANGGAHAN
+          </div>
+          <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+            Moderasi Kontribusi &amp; Sanggahan Warga
+          </h1>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13.5,
+              color: 'var(--color-text-secondary)',
+              maxWidth: '68ch',
+            }}
+          >
+            Tinjau bukti tambahan dan sanggahan penyelesaian sebelum masuk ke thread publik atau
+            membuka ulang SLA instansi.
+          </p>
         </div>
+
         <Button
           label={loading ? 'Memuat...' : 'Muat Ulang'}
           variant="secondary"
           size="sm"
-          disabled={loading}
+          isDisabled={loading}
           onClick={() => void loadContributions()}
         />
-      </div>
+      </header>
+
+      {/* Flush 4-Cell Hairline KPI Strip */}
+      <section aria-label="Ringkasan Kontribusi Warga" className="eg-kpi-strip-4">
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Total Kontribusi
+          </div>
+          <div className="eg-mono" style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+            {loading && items.length === 0 ? '—' : stats.total}
+          </div>
+        </div>
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Menunggu Moderasi
+          </div>
+          <div
+            className="eg-mono"
+            style={{
+              fontSize: 24,
+              fontWeight: 700,
+              marginTop: 4,
+              color:
+                stats.pending > 0
+                  ? 'var(--color-text-warning)'
+                  : 'var(--color-text-primary)',
+            }}
+          >
+            {loading && items.length === 0 ? '—' : stats.pending}
+          </div>
+        </div>
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Sanggahan Penyelesaian
+          </div>
+          <div
+            className="eg-mono"
+            style={{
+              fontSize: 24,
+              fontWeight: 700,
+              marginTop: 4,
+              color: stats.dispute > 0 ? 'var(--eg-error-ink)' : 'var(--color-text-primary)',
+            }}
+          >
+            {loading && items.length === 0 ? '—' : stats.dispute}
+          </div>
+        </div>
+        <div className="eg-kpi-cell">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+            Bukti Tambahan
+          </div>
+          <div
+            className="eg-mono"
+            style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: 'var(--eg-teal-ink)' }}
+          >
+            {loading && items.length === 0 ? '—' : stats.evidence}
+          </div>
+        </div>
+      </section>
 
       {error && (
         <div
@@ -809,10 +1230,25 @@ export function VerifierContributionsPage() {
             background: 'var(--eg-error-tint)',
             border: '1px solid var(--eg-error-border)',
             color: 'var(--eg-error-ink)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
             fontSize: 13,
           }}
         >
-          {error}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
+            <span>{error}</span>
+          </span>
+          <Button
+            label="Coba Lagi"
+            variant="secondary"
+            size="sm"
+            isDisabled={loading}
+            onClick={() => void loadContributions()}
+          />
         </div>
       )}
 
@@ -820,33 +1256,163 @@ export function VerifierContributionsPage() {
         <div
           role="status"
           style={{
-            padding: '9px 12px',
+            padding: '10px 14px',
             borderRadius: 'var(--radius-element)',
             background: actionBanner.ok ? 'var(--eg-success-tint)' : 'var(--eg-error-tint)',
             border: `1px solid ${actionBanner.ok ? 'var(--eg-success-border)' : 'var(--eg-error-border)'}`,
             color: actionBanner.ok ? 'var(--eg-success-ink)' : 'var(--eg-error-ink)',
-            fontSize: 12.5,
+            fontSize: 13,
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
+            gap: 8,
           }}
         >
-          {actionBanner.ok ? <CheckCircle2 size={15} strokeWidth={1.75} /> : <AlertTriangle size={15} strokeWidth={1.75} />}
+          {actionBanner.ok ? <CheckCircle2 size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
           <span>{actionBanner.text}</span>
         </div>
       )}
 
-      {loading && items.length === 0 ? (
-        <div className="eg-surface" style={{ padding: 24, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
-          Memuat antrean kontribusi warga...
+      {/* Flush Filter Toolbar */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, flex: 1 }}>
+          <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 380 }}>
+            <Search
+              size={15}
+              strokeWidth={1.75}
+              style={{
+                position: 'absolute',
+                left: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--color-text-muted)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              type="search"
+              className="eg-input"
+              style={{ paddingLeft: 32 }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari ID laporan, catatan warga, atau patokan..."
+              aria-label="Cari ID laporan, catatan warga, atau patokan"
+            />
+          </div>
+
+          <div className="eg-segmented-tabs" role="group" aria-label="Filter kontribusi warga">
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={filter === 'all'}
+              onClick={() => setFilter('all')}
+            >
+              <span>Semua</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.total}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={filter === 'pending'}
+              onClick={() => setFilter('pending')}
+            >
+              <span>Menunggu</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.pending}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={filter === 'dispute'}
+              onClick={() => setFilter('dispute')}
+            >
+              <span>Sanggahan</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.dispute}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="eg-segmented-tab"
+              aria-pressed={filter === 'evidence'}
+              onClick={() => setFilter('evidence')}
+            >
+              <span>Bukti</span>
+              <span className="eg-mono" style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                {stats.evidence}
+              </span>
+            </button>
+          </div>
         </div>
-      ) : items.length === 0 ? (
-        <div className="eg-surface" style={{ padding: 24, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
-          Belum ada kontribusi warga yang menunggu moderasi.
+
+        <div className="eg-mono" style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+          {loading && items.length === 0
+            ? 'Memuat kontribusi...'
+            : `${filteredItems.length} / ${items.length} kontribusi`}
+        </div>
+      </div>
+
+      {loading && items.length === 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {[0, 1].map((idx) => (
+            <div
+              key={idx}
+              className="eg-surface"
+              style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}
+            >
+              <span className="eg-skeleton-bar" style={{ width: '40%', height: 14 }} />
+              <span className="eg-skeleton-bar" style={{ width: '85%' }} />
+              <span className="eg-skeleton-bar" style={{ width: '65%' }} />
+            </div>
+          ))}
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="eg-surface" style={{ padding: '32px 16px', textAlign: 'center' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              color: 'var(--color-text-secondary)',
+            }}
+          >
+            <ClipboardCheck size={22} strokeWidth={1.75} style={{ color: 'var(--color-text-muted)' }} />
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--color-text-primary)' }}>
+              {hasActiveFilters
+                ? 'Tidak ada kontribusi yang sesuai dengan filter saat ini.'
+                : 'Belum ada kontribusi warga yang menunggu moderasi.'}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
+              {hasActiveFilters
+                ? 'Ubah kata kunci pencarian atau pilih semua kategori untuk melihat seluruh kontribusi.'
+                : 'Tambahan bukti dan sanggahan warga yang masuk akan muncul di sini.'}
+            </div>
+            {hasActiveFilters && (
+              <div style={{ marginTop: 2 }}>
+                <Button
+                  label="Reset Filter"
+                  variant="secondary"
+                  size="sm"
+                  onClick={resetFilters}
+                />
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {items.map((c) => {
+          {filteredItems.map((c) => {
             const reportLinkId = c.report_public_id || c.reportId;
             const isBusy = busyId === c.id;
             const typeLabel =
@@ -951,14 +1517,14 @@ export function VerifierContributionsPage() {
                       label={isBusy ? 'Memproses...' : 'Setujui'}
                       variant="primary"
                       size="sm"
-                      disabled={isBusy}
+                      isDisabled={isBusy}
                       onClick={() => void handleDecision(c, 'approve')}
                     />
                     <Button
                       label="Tolak"
                       variant="destructive"
                       size="sm"
-                      disabled={isBusy}
+                      isDisabled={isBusy}
                       onClick={() => void handleDecision(c, 'reject')}
                     />
                   </div>

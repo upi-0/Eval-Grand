@@ -1,9 +1,8 @@
-import { and, asc, desc, eq, gte, inArray, ne, type SQL } from 'drizzle-orm';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../config/env.js';
 import { db } from '../db/client.js';
 import {
-  auditLogs,
   authorities,
   citizenContributions,
   kecamatans,
@@ -23,6 +22,7 @@ import {
 } from '../lib/schemas.js';
 import { formatRegencyDisplayName } from '../lib/slugs.js';
 import { authMiddleware, requireRole, type AppEnv } from '../middleware/auth.js';
+import { listFullAuditLogs } from '../services/auditLog.service.js';
 import {
   decideContributionAsVerifier,
   decideReportAsVerifier,
@@ -249,58 +249,10 @@ export const verifierRoutes = new Hono<AppEnv>()
     return c.json({ contribution: updated });
   })
   .get('/audit-log', async (c) => {
-    const sinceParam = c.req.query('since');
-    const afterIdParam = c.req.query('after_id');
-    const limitParam = Number.parseInt(c.req.query('limit') ?? '100', 10);
-    const limit = Number.isFinite(limitParam)
-      ? Math.min(Math.max(limitParam, 1), 300)
-      : 100;
-
-    const conditions: SQL[] = [];
-    if (sinceParam) {
-      const sinceDate = new Date(sinceParam);
-      if (Number.isNaN(sinceDate.getTime())) {
-        return c.json(
-          { error: { code: 'INVALID_QUERY', message: 'Parameter since tidak valid' } },
-          400,
-        );
-      }
-      conditions.push(gte(auditLogs.occurredAt, sinceDate));
-    }
-    if (afterIdParam) {
-      if (!isUuid(afterIdParam)) {
-        return c.json(
-          { error: { code: 'INVALID_QUERY', message: 'Parameter after_id tidak valid' } },
-          400,
-        );
-      }
-      conditions.push(ne(auditLogs.id, afterIdParam));
-    }
-
-    const rows = await db
-      .select({
-        log: auditLogs,
-        reportPublicId: reports.publicId,
-        regencySlug: regencies.slug,
-        regencyName: regencies.name,
-        regencyType: regencies.regencyType,
-      })
-      .from(auditLogs)
-      .leftJoin(reports, eq(reports.id, auditLogs.reportId))
-      .leftJoin(regencies, eq(regencies.id, auditLogs.regencyId))
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id))
-      .limit(limit);
-
-    const items = rows.map((row) => ({
-      ...row.log,
-      report_public_id: row.reportPublicId ?? null,
-      regency_slug: row.regencySlug ?? null,
-      regency_name:
-        row.regencyName && row.regencyType
-          ? formatRegencyDisplayName(row.regencyName, row.regencyType)
-          : (row.regencyName ?? null),
-    }));
-
-    return c.json({ items, total: items.length });
+    const result = await listFullAuditLogs(db, {
+      since: c.req.query('since'),
+      afterId: c.req.query('after_id'),
+      limit: c.req.query('limit'),
+    });
+    return c.json(result);
   });

@@ -8,24 +8,364 @@ import {
   FileSearch,
   Inbox,
   KeyRound,
+  LogIn,
   LogOut,
+  MapPin,
   Menu,
-  Moon,
   Radar,
   Scale,
   ScrollText,
   ShieldCheck,
-  Sun,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../store/authStore';
 import type { UserRole } from '../../types/api';
 import { BrandLogo } from '../civic/BrandLogo';
-import { SessionMenu } from './SessionMenu';
+import { getWorkspaceMeta, SessionMenu } from './SessionMenu';
+
+const PUBLIC_NAV_ITEMS: SidebarNavItem[] = [
+  {
+    to: '/r/kota-bandung',
+    label: 'Wilayah Pilot',
+    icon: <MapPin size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+  {
+    to: '/needs-evidence',
+    label: 'Butuh Bukti',
+    icon: <FileSearch size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+  {
+    to: '/scorecard',
+    label: 'Scorecard SLA',
+    icon: <Activity size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+  {
+    to: '/audit-log',
+    label: 'Audit Log',
+    icon: <ScrollText size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+];
+
+const OPD_NAV_ITEMS: SidebarNavItem[] = [
+  {
+    to: '/opd',
+    label: 'Kotak Masuk',
+    icon: <Inbox size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+    end: true,
+  },
+  {
+    to: '/opd/sla',
+    label: 'Monitor SLA',
+    icon: <Activity size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+];
+
+interface MobileTopbarDrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  drawerId: string;
+  ariaLabel: string;
+  navAriaLabel: string;
+  ribbonClassName: string;
+  homeTo: string;
+  sectionLabel: string;
+  navItems: SidebarNavItem[];
+  showPublicLink?: boolean;
+  showWorkspaceLink?: boolean;
+}
+
+function MobileTopbarDrawer({
+  isOpen,
+  onClose,
+  drawerId,
+  ariaLabel,
+  navAriaLabel,
+  ribbonClassName,
+  homeTo,
+  sectionLabel,
+  navItems,
+  showPublicLink = false,
+  showWorkspaceLink = false,
+}: MobileTopbarDrawerProps) {
+  const { user, status, appearance, logout } = useAuth();
+  const isDark = appearance === 'dark';
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  useEffect(() => {
+    onClose();
+  }, [location.pathname, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+      onClose();
+      navigate('/');
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  return (
+    <>
+      <div
+        className={`eg-mobile-drawer-backdrop${isOpen ? ' is-open' : ''}`}
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        id={drawerId}
+        aria-label={ariaLabel}
+        className={`eg-mobile-drawer${isOpen ? ' is-open' : ''}`}
+      >
+        <div className={ribbonClassName} />
+
+        {/* Drawer Brand Header */}
+        <div
+          style={{
+            padding: '14px 14px 14px 16px',
+            borderBottom: '1px solid var(--color-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <Link
+            to={homeTo}
+            onClick={onClose}
+            style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+          >
+            <BrandLogo inverted={isDark} height={24} />
+          </Link>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup menu navigasi"
+            style={{
+              width: 32,
+              height: 32,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'var(--color-background-muted)',
+              color: 'var(--color-text-primary)',
+              border: '1px solid var(--color-border)',
+              borderRadius: 'var(--radius-element)',
+              cursor: 'pointer',
+            }}
+          >
+            <X size={16} strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {/* Vertical Navigation Rail */}
+        <nav
+          aria-label={navAriaLabel}
+          style={{
+            padding: '14px 0',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
+        >
+          <div
+            style={{
+              padding: '0 16px 6px',
+              fontSize: 10.5,
+              fontWeight: 600,
+              letterSpacing: '0.07em',
+              color: 'var(--color-text-muted)',
+              textTransform: 'uppercase',
+            }}
+          >
+            {sectionLabel}
+          </div>
+          {navItems.map((item) => {
+            const overrideActive = item.isActiveOverride?.(location.pathname) ?? false;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                onClick={onClose}
+                className={({ isActive }) =>
+                  `eg-admin-sidebar-link${isActive || overrideActive ? ' is-active' : ''}`
+                }
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        {/* Bottom-Anchored Drawer Footer */}
+        <div
+          style={{
+            marginTop: 'auto',
+            borderTop: '1px solid var(--color-border)',
+            padding: '14px 14px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          {showPublicLink && (
+            <Link to="/" onClick={onClose} className="eg-admin-sidebar-action">
+              <span>Lihat Versi Publik →</span>
+              <ArrowUpRight size={14} strokeWidth={1.75} style={{ color: 'var(--color-text-muted)' }} />
+            </Link>
+          )}
+
+          {status === 'authenticated' && user ? (
+            <div
+              style={{
+                marginTop: 4,
+                paddingTop: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: 'var(--color-text-primary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {user.display_label}
+                  </span>
+                  <span
+                    className="eg-mono"
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: '1px 5px',
+                      borderRadius: 'var(--radius-inner)',
+                      background: 'var(--color-accent-muted)',
+                      color: 'var(--color-text-accent)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {getWorkspaceMeta(user.role).badge}
+                  </span>
+                </div>
+                <span
+                  className="eg-mono"
+                  style={{
+                    fontSize: 11.5,
+                    color: 'var(--color-text-muted)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {user.email}
+                </span>
+                {user.authority_name && (
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      color: 'var(--color-text-secondary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {user.authority_name}
+                  </span>
+                )}
+              </div>
+
+              {showWorkspaceLink && (
+                <Link
+                  to={getWorkspaceMeta(user.role).path}
+                  onClick={onClose}
+                  className="eg-admin-sidebar-action"
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    {user.role === 'VERIFIER' ? (
+                      <ShieldCheck size={14} strokeWidth={1.75} />
+                    ) : user.role === 'ADMIN' ? (
+                      <KeyRound size={14} strokeWidth={1.75} />
+                    ) : (
+                      <Building2 size={14} strokeWidth={1.75} />
+                    )}
+                    <span>{getWorkspaceMeta(user.role).label}</span>
+                  </span>
+                  <ArrowUpRight size={14} strokeWidth={1.75} style={{ color: 'var(--color-text-muted)' }} />
+                </Link>
+              )}
+
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="eg-admin-sidebar-action"
+                style={{
+                  color: 'var(--eg-error-ink)',
+                  borderBottomColor: 'var(--eg-error-border)',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <LogOut size={14} strokeWidth={1.75} />
+                  <span>{loggingOut ? 'Keluar...' : 'Keluar'}</span>
+                </span>
+              </button>
+            </div>
+          ) : (
+            <Link
+              to="/login"
+              onClick={onClose}
+              className="eg-admin-sidebar-action"
+              style={{
+                marginTop: 4,
+                fontWeight: 600,
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <LogIn size={14} strokeWidth={1.75} />
+                <span>Masuk Instansi</span>
+              </span>
+              <ArrowUpRight size={14} strokeWidth={1.75} style={{ color: 'var(--color-text-muted)' }} />
+            </Link>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+}
 
 export function PublicShell() {
   const { appearance } = useAuth();
   const isDark = appearance === 'dark';
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const closeDrawer = React.useCallback(() => setDrawerOpen(false), []);
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -42,24 +382,30 @@ export function PublicShell() {
         <div
           className="eg-container"
           style={{
-            minHeight: 62,
+            minHeight: 58,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 16,
-            flexWrap: 'wrap',
             paddingTop: 8,
             paddingBottom: 8,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
-            <Link to="/" style={{ textDecoration: 'none' }}>
-              <BrandLogo inverted={isDark} height={28} />
-            </Link>
-            <nav
-              aria-label="Navigasi Publik"
-              style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+            <button
+              type="button"
+              className="eg-topbar-mobile-toggle"
+              onClick={() => setDrawerOpen((prev) => !prev)}
+              aria-label={drawerOpen ? 'Tutup menu navigasi publik' : 'Buka menu navigasi publik'}
+              aria-expanded={drawerOpen}
+              aria-controls="public-mobile-sidebar"
             >
+              {drawerOpen ? <X size={18} strokeWidth={1.75} /> : <Menu size={18} strokeWidth={1.75} />}
+            </button>
+            <Link to="/" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
+              <BrandLogo inverted={isDark} height={26} />
+            </Link>
+            <nav aria-label="Navigasi Publik" className="eg-topbar-desktop-nav" style={{ marginLeft: 10 }}>
               <NavLink to="/r/kota-bandung" style={navLinkStyle}>
                 Wilayah Pilot
               </NavLink>
@@ -75,11 +421,24 @@ export function PublicShell() {
             </nav>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="eg-topbar-desktop-actions">
             <SessionMenu inverted={false} />
           </div>
         </div>
       </header>
+
+      <MobileTopbarDrawer
+        isOpen={drawerOpen}
+        onClose={closeDrawer}
+        drawerId="public-mobile-sidebar"
+        ariaLabel="Sidebar Navigasi Publik"
+        navAriaLabel="Navigasi Publik Mobile"
+        ribbonClassName="eg-ribbon-public"
+        homeTo="/"
+        sectionLabel="Navigasi Publik"
+        navItems={PUBLIC_NAV_ITEMS}
+        showWorkspaceLink
+      />
 
       <main style={{ flex: 1, padding: '24px 0 48px' }}>
         <Outlet />
@@ -116,6 +475,8 @@ export function PublicShell() {
 export function OpdShell() {
   const { user, appearance } = useAuth();
   const isDark = appearance === 'dark';
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const closeDrawer = React.useCallback(() => setDrawerOpen(false), []);
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -137,24 +498,33 @@ export function OpdShell() {
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 14,
-            flexWrap: 'wrap',
             paddingTop: 6,
             paddingBottom: 6,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <Link to="/opd" style={{ textDecoration: 'none' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <button
+              type="button"
+              className="eg-topbar-mobile-toggle"
+              onClick={() => setDrawerOpen((prev) => !prev)}
+              aria-label={drawerOpen ? 'Tutup menu navigasi OPD' : 'Buka menu navigasi OPD'}
+              aria-expanded={drawerOpen}
+              aria-controls="opd-mobile-sidebar"
+            >
+              {drawerOpen ? <X size={18} strokeWidth={1.75} /> : <Menu size={18} strokeWidth={1.75} />}
+            </button>
+            <Link to="/opd" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
               <BrandLogo inverted={isDark} height={26} />
             </Link>
             <Building2
               size={16}
               strokeWidth={1.75}
-              style={{ color: 'var(--eg-teal-ink)' }}
+              style={{ color: 'var(--eg-teal-ink)', flexShrink: 0 }}
               aria-label="OPD Responder"
             >
               <title>OPD Responder</title>
             </Building2>
-            <nav aria-label="Navigasi OPD" style={{ display: 'flex', gap: 4 }}>
+            <nav aria-label="Navigasi OPD" className="eg-topbar-desktop-nav">
               <NavLink to="/opd" end style={navLinkStyle}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <Inbox size={14} strokeWidth={1.75} /> Kotak Masuk
@@ -168,7 +538,7 @@ export function OpdShell() {
             </nav>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="eg-topbar-desktop-actions" style={{ gap: 12 }}>
             <Link to="/" style={{ fontSize: 12.5, fontWeight: 500 }}>
               Lihat Versi Publik →
             </Link>
@@ -176,6 +546,19 @@ export function OpdShell() {
           </div>
         </div>
       </header>
+
+      <MobileTopbarDrawer
+        isOpen={drawerOpen}
+        onClose={closeDrawer}
+        drawerId="opd-mobile-sidebar"
+        ariaLabel="Sidebar Navigasi OPD"
+        navAriaLabel="Navigasi OPD Mobile"
+        ribbonClassName="eg-ribbon-opd"
+        homeTo="/opd"
+        sectionLabel="Portal OPD"
+        navItems={OPD_NAV_ITEMS}
+        showPublicLink
+      />
 
       <div
         style={{
@@ -210,82 +593,35 @@ export function OpdShell() {
   );
 }
 
-export function VerifierShell() {
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <div className="eg-ribbon-verifier" />
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 200,
-          background: '#141D33',
-          color: '#EEF3FA',
-          borderBottom: '1px solid #263659',
-        }}
-      >
-        <div
-          className="eg-container-wide"
-          style={{
-            minHeight: 56,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 14,
-            flexWrap: 'wrap',
-            paddingTop: 6,
-            paddingBottom: 6,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <Link to="/verifier" style={{ textDecoration: 'none' }}>
-              <BrandLogo inverted height={26} />
-            </Link>
-            <ShieldCheck
-              size={16}
-              strokeWidth={1.75}
-              color="#F2C94C"
-              aria-label="Operator Independen"
-            >
-              <title>Operator Independen</title>
-            </ShieldCheck>
-            <nav aria-label="Navigasi Verifikator" style={{ display: 'flex', gap: 4 }}>
-              <NavLink to="/verifier" end style={darkNavLinkStyle}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <FileSearch size={14} strokeWidth={1.75} /> Antrean Gate
-                </span>
-              </NavLink>
-              <NavLink to="/verifier/contributions" style={darkNavLinkStyle}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <ClipboardCheck size={14} strokeWidth={1.75} /> Kontribusi &amp; Sanggahan
-                </span>
-              </NavLink>
-              <NavLink to="/verifier/audit" style={darkNavLinkStyle}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <ScrollText size={14} strokeWidth={1.75} /> Log Tata Kelola
-                </span>
-              </NavLink>
-            </nav>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Link to="/" style={{ fontSize: 12.5, color: '#9FB0CA' }}>
-              Forum Publik →
-            </Link>
-            <SessionMenu inverted />
-          </div>
-        </div>
-      </header>
-
-      <main style={{ flex: 1, padding: '20px 0 44px' }}>
-        <Outlet />
-      </main>
-    </div>
-  );
+interface SidebarNavItem {
+  to: string;
+  label: string;
+  icon: React.ReactNode;
+  end?: boolean;
+  isActiveOverride?: (pathname: string) => boolean;
 }
 
-export function AdminShell() {
-  const { user, appearance, toggleAppearance, logout } = useAuth();
+interface SidebarConsoleShellProps {
+  homeTo: string;
+  sidebarId: string;
+  sidebarAriaLabel: string;
+  navAriaLabel: string;
+  mobileMenuName: string;
+  sectionLabel: string;
+  navItems: SidebarNavItem[];
+}
+
+function SidebarConsoleShell({
+  homeTo,
+  sidebarId,
+  sidebarAriaLabel,
+  navAriaLabel,
+  mobileMenuName,
+  sectionLabel,
+  navItems,
+}: SidebarConsoleShellProps) {
+  const { user, appearance, logout } = useAuth();
+  const isDark = appearance === 'dark';
   const location = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -337,9 +673,13 @@ export function AdminShell() {
             <button
               type="button"
               onClick={() => setDrawerOpen((prev) => !prev)}
-              aria-label={drawerOpen ? 'Tutup menu navigasi admin' : 'Buka menu navigasi admin'}
+              aria-label={
+                drawerOpen
+                  ? `Tutup menu navigasi ${mobileMenuName}`
+                  : `Buka menu navigasi ${mobileMenuName}`
+              }
               aria-expanded={drawerOpen}
-              aria-controls="admin-sidebar-nav"
+              aria-controls={sidebarId}
               style={{
                 width: 36,
                 height: 36,
@@ -355,7 +695,7 @@ export function AdminShell() {
             >
               {drawerOpen ? <X size={18} strokeWidth={1.75} /> : <Menu size={18} strokeWidth={1.75} />}
             </button>
-            <Link to="/admin" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
+            <Link to={homeTo} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
               <BrandLogo inverted height={22} />
             </Link>
           </div>
@@ -369,32 +709,32 @@ export function AdminShell() {
         aria-hidden="true"
       />
 
-      {/* Dedicated Left Dark Sidebar (>= 1024px fixed 248px; < 1024px slide-over drawer) */}
+      {/* Dedicated Left Sidebar (>= 1024px fixed 248px; < 1024px slide-over drawer) */}
       <aside
-        id="admin-sidebar-nav"
-        aria-label="Sidebar Konsol Admin"
+        id={sidebarId}
+        aria-label={sidebarAriaLabel}
         className={`eg-admin-sidebar${drawerOpen ? ' is-open' : ''}`}
       >
         <div className="eg-ribbon-verifier" />
 
-        {/* Brand & Admin Zone Signifier */}
+        {/* Brand */}
         <div
           style={{
             padding: '18px 16px 16px',
-            borderBottom: '1px solid #2333525e',
+            borderBottom: '1px solid var(--color-border)',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
           }}
         >
-          <Link to="/admin" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
-            <BrandLogo height={24} />
+          <Link to={homeTo} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
+            <BrandLogo inverted={isDark} height={24} />
           </Link>
         </div>
 
         {/* Vertical Navigation Rail */}
         <nav
-          aria-label="Navigasi Admin"
+          aria-label={navAriaLabel}
           style={{
             padding: '14px 0',
             display: 'flex',
@@ -408,27 +748,35 @@ export function AdminShell() {
               fontSize: 10.5,
               fontWeight: 600,
               letterSpacing: '0.07em',
-              color: '#8395B2',
+              color: 'var(--color-text-muted)',
               textTransform: 'uppercase',
             }}
           >
-            Operasional
+            {sectionLabel}
           </div>
-          <NavLink to="/admin" end className="eg-admin-sidebar-link">
-            <Building2 size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
-            <span>Instansi &amp; Akun OPD</span>
-          </NavLink>
-          <NavLink to="/admin/crawler" className="eg-admin-sidebar-link">
-            <Radar size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
-            <span>Crawler Manager</span>
-          </NavLink>
+          {navItems.map((item) => {
+            const overrideActive = item.isActiveOverride?.(location.pathname) ?? false;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `eg-admin-sidebar-link${isActive || overrideActive ? ' is-active' : ''}`
+                }
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
         </nav>
 
         {/* Bottom-Anchored Sidebar Footer */}
         <div
           style={{
             marginTop: 'auto',
-            borderTop: '1px solid #2333525e',
+            borderTop: '1px solid var(--color-border)',
             padding: '14px 14px 16px',
             display: 'flex',
             flexDirection: 'column',
@@ -437,7 +785,7 @@ export function AdminShell() {
         >
           <Link to="/" className="eg-admin-sidebar-action">
             <span>Forum Publik →</span>
-            <ArrowUpRight size={14} strokeWidth={1.75} style={{ color: '#8395B2' }} />
+            <ArrowUpRight size={14} strokeWidth={1.75} style={{ color: 'var(--color-text-muted)' }} />
           </Link>
 
           {user && (
@@ -456,7 +804,7 @@ export function AdminShell() {
                     style={{
                       fontSize: 12.5,
                       fontWeight: 600,
-                      color: '#1e3872',
+                      color: 'var(--color-text-accent)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
@@ -469,7 +817,7 @@ export function AdminShell() {
                   className="eg-mono"
                   style={{
                     fontSize: 11.5,
-                    color: '#8395B2',
+                    color: 'var(--color-text-muted)',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
@@ -485,8 +833,8 @@ export function AdminShell() {
                 onClick={handleLogout}
                 className="eg-admin-sidebar-action"
                 style={{
-                  color: '#F6828C',
-                  borderColor: 'rgba(246, 130, 140, 0.3)',
+                  color: 'var(--eg-error-ink)',
+                  borderBottomColor: 'var(--eg-error-border)',
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -504,6 +852,73 @@ export function AdminShell() {
         <Outlet />
       </main>
     </div>
+  );
+}
+
+const VERIFIER_NAV_ITEMS: SidebarNavItem[] = [
+  {
+    to: '/verifier',
+    label: 'Antrean Gate',
+    icon: <FileSearch size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+    end: true,
+    isActiveOverride: (pathname) => pathname.startsWith('/verifier/review/'),
+  },
+  {
+    to: '/verifier/contributions',
+    label: 'Kontribusi & Sanggahan',
+    icon: <ClipboardCheck size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+  {
+    to: '/verifier/audit',
+    label: 'Log Tata Kelola',
+    icon: <ScrollText size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+];
+
+const ADMIN_NAV_ITEMS: SidebarNavItem[] = [
+  {
+    to: '/admin',
+    label: 'Instansi & Akun OPD',
+    icon: <Building2 size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+    end: true,
+  },
+  {
+    to: '/admin/crawler',
+    label: 'Crawler Manager',
+    icon: <Radar size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+  {
+    to: '/admin/audit',
+    label: 'Log Tata Kelola',
+    icon: <ScrollText size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />,
+  },
+];
+
+export function VerifierShell() {
+  return (
+    <SidebarConsoleShell
+      homeTo="/verifier"
+      sidebarId="verifier-sidebar-nav"
+      sidebarAriaLabel="Sidebar Konsol Verifikator"
+      navAriaLabel="Navigasi Verifikator"
+      mobileMenuName="verifikator"
+      sectionLabel="Operasional"
+      navItems={VERIFIER_NAV_ITEMS}
+    />
+  );
+}
+
+export function AdminShell() {
+  return (
+    <SidebarConsoleShell
+      homeTo="/admin"
+      sidebarId="admin-sidebar-nav"
+      sidebarAriaLabel="Sidebar Konsol Admin"
+      navAriaLabel="Navigasi Admin"
+      mobileMenuName="admin"
+      sectionLabel="Operasional"
+      navItems={ADMIN_NAV_ITEMS}
+    />
   );
 }
 
@@ -561,18 +976,6 @@ function navLinkStyle({ isActive }: { isActive: boolean }): React.CSSProperties 
     fontWeight: isActive ? 600 : 500,
     color: isActive ? 'var(--color-text-accent)' : 'var(--color-text-secondary)',
     background: isActive ? 'var(--color-accent-muted)' : 'transparent',
-    textDecoration: 'none',
-  };
-}
-
-function darkNavLinkStyle({ isActive }: { isActive: boolean }): React.CSSProperties {
-  return {
-    padding: '6px 10px',
-    borderRadius: 'var(--radius-element)',
-    fontSize: 13,
-    fontWeight: isActive ? 600 : 500,
-    color: isActive ? '#F2C94C' : '#C6D2E6',
-    background: isActive ? 'rgba(255,255,255,0.1)' : 'transparent',
     textDecoration: 'none',
   };
 }

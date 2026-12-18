@@ -6,14 +6,12 @@ import {
   KeyRound,
   LogIn,
   LogOut,
-  Moon,
   ShieldCheck,
-  Sun,
 } from 'lucide-react';
 import { useAuth } from '../../store/authStore';
 import type { AuthRole } from '../../types/api';
 
-function getWorkspaceMeta(role: AuthRole): { path: string; label: string; badge: string } {
+export function getWorkspaceMeta(role: AuthRole): { path: string; label: string; badge: string } {
   switch (role) {
     case 'OPD_RESPONDER':
       return { path: '/opd', label: 'Portal OPD Responder', badge: 'OPD' };
@@ -25,7 +23,7 @@ function getWorkspaceMeta(role: AuthRole): { path: string; label: string; badge:
 }
 
 export function SessionMenu({ inverted = false }: { inverted?: boolean }) {
-  const { user, status, appearance, toggleAppearance, logout } = useAuth();
+  const { user, status, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -58,31 +56,6 @@ export function SessionMenu({ inverted = false }: { inverted?: boolean }) {
       ref={containerRef}
       style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 8 }}
     >
-      <button
-        type="button"
-        onClick={toggleAppearance}
-        aria-label={appearance === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
-        title={appearance === 'light' ? 'Mode Gelap' : 'Mode Terang'}
-        style={{
-          background: inverted ? 'rgba(255,255,255,0.08)' : 'var(--color-background-muted)',
-          color: inverted ? '#EEF3FA' : 'var(--color-text-primary)',
-          border: `1px solid ${inverted ? 'rgba(255,255,255,0.18)' : 'var(--color-border)'}`,
-          borderRadius: 'var(--radius-element)',
-          width: 34,
-          height: 34,
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-        }}
-      >
-        {appearance === 'light' ? (
-          <Moon size={16} strokeWidth={1.75} />
-        ) : (
-          <Sun size={16} strokeWidth={1.75} />
-        )}
-      </button>
-
       {status === 'authenticated' && user ? (
         <>
           <button

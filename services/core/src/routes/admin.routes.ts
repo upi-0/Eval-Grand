@@ -11,6 +11,7 @@ import {
   resetUserPasswordAsAdmin,
   triggerCrawlerGather,
 } from '../services/admin.service.js';
+import { listFullAuditLogs } from '../services/auditLog.service.js';
 
 export const adminRoutes = new Hono<AppEnv>()
   .use('*', authMiddleware, requireRole('ADMIN'))
@@ -54,4 +55,12 @@ export const adminRoutes = new Hono<AppEnv>()
 
     const items = await listCrawlerTriggers(db, limit);
     return c.json({ items });
+  })
+  .get('/audit-log', async (c) => {
+    const result = await listFullAuditLogs(db, {
+      since: c.req.query('since'),
+      afterId: c.req.query('after_id'),
+      limit: c.req.query('limit'),
+    });
+    return c.json(result);
   });

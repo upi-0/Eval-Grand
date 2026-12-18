@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Pause, Play, ShieldCheck } from 'lucide-react';
-import { ApiError, publicApi, verifierApi } from '../../lib/apiClient';
+import { ApiError, adminApi, publicApi, verifierApi } from '../../lib/apiClient';
 import { formatRegencyFromSlug } from '../../lib/slugs';
 import type { AuditLogItem, VerifierAuditLogItem } from '../../types/api';
 
@@ -48,7 +48,13 @@ function normalizeVerifierRow(entry: VerifierAuditLogItem): NormalizedAuditRow {
   };
 }
 
-export function AuditLogPage({ includeInternal = false }: { includeInternal?: boolean }) {
+export function AuditLogPage({
+  includeInternal = false,
+  consoleScope = 'verifier',
+}: {
+  includeInternal?: boolean;
+  consoleScope?: 'verifier' | 'admin';
+}) {
   const { regency } = useParams();
   const pageLimit = includeInternal ? 150 : 100;
 
@@ -77,15 +83,17 @@ export function AuditLogPage({ includeInternal = false }: { includeInternal?: bo
       const incrementalParams = cursor
         ? { since: cursor.since, after_id: cursor.afterId }
         : {};
-      return includeInternal
-        ? verifierApi
-            .listFullAuditLog({ limit: pageLimit, ...incrementalParams }, { signal })
-            .then((res) => res.items.map(normalizeVerifierRow))
-        : publicApi
-            .listAuditLog({ regency, limit: pageLimit, ...incrementalParams }, { signal })
-            .then((res) => res.items.map(normalizePublicRow));
+      if (includeInternal) {
+        const api = consoleScope === 'admin' ? adminApi : verifierApi;
+        return api
+          .listFullAuditLog({ limit: pageLimit, ...incrementalParams }, { signal })
+          .then((res) => res.items.map(normalizeVerifierRow));
+      }
+      return publicApi
+        .listAuditLog({ regency, limit: pageLimit, ...incrementalParams }, { signal })
+        .then((res) => res.items.map(normalizePublicRow));
     },
-    [includeInternal, pageLimit, regency],
+    [includeInternal, consoleScope, pageLimit, regency],
   );
 
   // Initial load on route/scope change
@@ -256,8 +264,12 @@ export function AuditLogPage({ includeInternal = false }: { includeInternal?: bo
 
   return (
     <div
-      className={includeInternal ? 'eg-container-wide' : 'eg-container'}
-      style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
+      className={includeInternal ? undefined : 'eg-container'}
+      style={
+        includeInternal
+          ? { maxWidth: 1280, display: 'flex', flexDirection: 'column', gap: 20 }
+          : { display: 'flex', flexDirection: 'column', gap: 18 }
+      }
     >
       {!includeInternal && (
         <nav aria-label="Breadcrumb" style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
@@ -278,21 +290,48 @@ export function AuditLogPage({ includeInternal = false }: { includeInternal?: bo
           flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'flex-end',
-          gap: 12,
+          gap: 14,
         }}
       >
-        <div>
-          <h1 style={{ fontSize: 24, fontWeight: 800 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: includeInternal ? 6 : 0 }}>
+          {includeInternal && (
+            <>
+              <div className="eg-dual-bar" aria-hidden="true">
+                <span className="eg-dual-bar-teal" />
+                <span className="eg-dual-bar-amber" />
+              </div>
+              <div
+                className="eg-mono"
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  letterSpacing: '0.06em',
+                  color: 'var(--eg-teal-ink)',
+                }}
+              >
+                {consoleScope === 'admin'
+                  ? 'KONSOL ADMIN · LOG TATA KELOLA'
+                  : 'KONSOL VERIFIKATOR · LOG TATA KELOLA'}
+              </div>
+            </>
+          )}
+          <h1
+            style={
+              includeInternal
+                ? { fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.2 }
+                : { fontSize: 24, fontWeight: 800 }
+            }
+          >
             {includeInternal ? 'Governance & Internal Audit Log' : 'Immutable Public Audit Log'}
           </h1>
           <div
             style={{
-              fontSize: 13,
+              fontSize: includeInternal ? 13.5 : 13,
               color: 'var(--color-text-secondary)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              marginTop: 4,
+              marginTop: includeInternal ? 0 : 4,
             }}
           >
             <ShieldCheck size={14} strokeWidth={1.75} />

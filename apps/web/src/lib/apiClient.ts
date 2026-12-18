@@ -351,4 +351,13 @@ export const adminApi = {
     apiFetch<{ items: AdminCrawlerTriggerItem[] }>('/api/v1/admin/crawler/history', {
       query: params,
     }),
+
+  listFullAuditLog: (
+    params?: { limit?: number; since?: string; after_id?: string },
+    options?: { signal?: AbortSignal },
+  ) =>
+    apiFetch<{ items: VerifierAuditLogItem[]; total: number }>('/api/v1/admin/audit-log', {
+      query: params,
+      signal: options?.signal,
+    }),
 };
