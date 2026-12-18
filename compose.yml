@@ -264,6 +264,14 @@ services:
       - ai_cache:/app/services/ai/data/cache
     deploy:
       replicas: 1
+  
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
 
 volumes:
   rabbitmq_data:
