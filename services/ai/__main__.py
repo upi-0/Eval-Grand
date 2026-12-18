@@ -208,7 +208,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     signal.signal(signal.SIGINT, _handle_early_shutdown)
 
     if "second_validate" in args.routes:
-        poll_interval = float(os.getenv("AI_AGY_AUTH_POLL_INTERVAL") or "10.0")
+        poll_interval = float(os.getenv("OSINT_AUTH_POLL_INTERVAL") or "10.0")
         if not wait_for_agy_auth(cfg, poll_interval=poll_interval, stop_event=stop_event):
             logger.info("AI service stopped before agy authentication completed.")
             return
